@@ -1,0 +1,15 @@
+# Go
+/bin/
+*.test
+*.out
+coverage.*
+vendor/
+# Env and secrets
+.env
+.env.*
+*.pem
+*.key
+# Editors
+.idea/
+.vscode/
+.DS_Store
