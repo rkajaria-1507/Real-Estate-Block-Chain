@@ -85,6 +85,18 @@ Enforced twice: the report template only has the allowed sentence shapes, and
 `report_finding.statement` carries a CHECK constraint rejecting the banned
 words, so a template bug or a hand-written note cannot ship them.
 
+### 5.1 Portal and pitch copy
+
+The same rule covers every portal screen, badge, written statement and pitch
+deck. The meeting of 6 Dec used "government verified", "authentic copies" and
+"verified certificate"; the allowed versions are "matched the
+Banglarbhumi record retrieved on DATE", "certified copy obtained from
+SOURCE on DATE" and "statement of records checked". A freshness badge says
+"updated", never "verified as of".
+
+Downloading a document does not move liability to the customer. Liability is
+set by the terms of use and the wording above.
+
 ## 6. Court use
 
 Every report bundle includes the evidence needed for a Bharatiya Sakshya
@@ -100,3 +112,9 @@ an open question for counsel).
 2. Retention period per lender contract.
 3. Do we need a DPDP consent manager integration for borrower consent, or is
    the lender's own consent flow enough?
+4. May the platform resell access to its certified copies of public register
+   entries (doc 05, section 5) to other customers?
+5. Do credits sold for money count as a prepaid payment instrument, and how is
+   GST charged on them?
+6. Is any licence or registration needed to run the document bank? The
+   meeting assumed none; this has not been checked.

@@ -88,7 +88,7 @@ not Postgres enums, so adding a source or attribute is an `INSERT`.
 
 | Entity | Key fields | Notes |
 |---|---|---|
-| `organisation` | kind (platform, lender, law_firm, government, developer), legal_name, short_code | The tenant boundary. Every case and snapshot belongs to one. |
+| `organisation` | kind (platform, lender, law_firm, broker, government, developer, individual), legal_name, short_code | The tenant boundary. Every case and snapshot belongs to one. |
 | `actor` | organisation_id, kind (user, service), role, external_subject, party_id | Who wrote a row. Name and contact sit in `party`, so erasing a person keeps the audit trail. |
 
 ### 4.2 Property
@@ -108,7 +108,7 @@ not Postgres enums, so adding a source or attribute is an `INSERT`.
 | Entity | Key fields | Notes |
 |---|---|---|
 | `source_system` | code, custodian, record_kind | `wb_enathikaran_deed`, `wb_banglarbhumi_ror`, `kmc_assessment`, `kmc_mutation`, `nkda_record_of_title`, `cersai`, `ecourts`, `nic_property_chain`, `customer_document`. Kolkata district has no RoR on DILRMP, so a KMC flat's file is usually deed + KMC + CERSAI + litigation, and the khatian only appears for the underlying land where one exists. |
-| `source_snapshot` | source_system, organisation_id, retrieved_by, retrieved_at, retrieval_method, source_record_ref, record_as_of, object_key, content_sha256, encryption_key_id, legal_basis, consent_id | Immutable. One per document as retrieved. The retrieval fields are exactly what an advocate needs to sign a BSA section 63 certificate for it. |
+| `source_snapshot` | source_system, organisation_id, retrieved_by, retrieved_at, retrieval_method, source_record_ref, record_as_of, object_key, content_sha256, encryption_key_id, legal_basis, consent_id, visibility (private, catalog), series_key | Immutable. One per document as retrieved. The retrieval fields are exactly what an advocate needs to sign a BSA section 63 certificate for it. |
 | `attribute_definition` | code, value_type, compare_rule, numeric_tolerance | Declares what a fact is and how to compare it. |
 | `observation` | snapshot_id, attribute, subject (parcel xor unit), one typed value, party_id, party_share, extraction_method, confidence, corrects_observation_id | Immutable. A correction is a new row pointing at the one it corrects. |
 
@@ -135,7 +135,21 @@ differently in two places).
 | `ledger.head` | single row: last seq, last hash |
 | `ledger.anchor` | from_seq, to_seq, head_hash, method (fabric, rfc3161, nic_property_chain), external_ref (tx id), proof, status |
 
-### 4.6 PII (detail in doc 04)
+### 4.6 Portal (detail in doc 05)
+
+| Entity | Key fields | Notes |
+|---|---|---|
+| `account_property` | organisation_id, subject (unit xor parcel), relation (submitted, watching, client_file) | A profile list entry. Never evidence of ownership. |
+| `submission` | organisation_id, submitted_by, subject, status, submitted_at, due_at, reviewer_id, decision_reason | Review queue. Files become snapshots only on acceptance. |
+| `search_request` | organisation_id, address_text, land_details, subject (once matched), priority, due_at, status, route, sourcing_cost_paise | Route has no value for paid agents. |
+| `snapshot_check` | series_key, checked_at, checked_by, outcome (unchanged, changed, not_found), snapshot_id | A re-check that found the same bytes still leaves a row. |
+| `derived_document` | parent_snapshot_id, kind (transcription, translation), language, translator_party_id, certified, object_key, content_sha256 | Immutable. Certified requires a translator. |
+| `credit_account` | organisation_id, balance, row_version | ADR 0005 |
+| `credit_entry` | account_id, amount, kind, reference, idempotency_key | Append-only |
+| `entitlement` | organisation_id, snapshot_id, unlocked_by, unlocked_at, price_credits, record_as_of | Unique per organisation and snapshot |
+| `access_log` | actor_id, snapshot_id, action (view, download), purpose, at | Append-only, partitioned by month |
+
+### 4.7 PII (detail in doc 04)
 
 | Entity | Key fields |
 |---|---|
@@ -164,6 +178,13 @@ means only Go code can, and the test lives there.
 | I14 | Flats and commercial units are the only units with a parent; only they have a floor | DB |
 | I15 | Undivided shares of all units on one parcel do not exceed 1 | App (cross-row) |
 | I16 | Parcel lineage has no cycles | App (recursive check on insert) |
+| I17 | A credit balance is never negative and always equals the sum of its entries | DB (CHECK + row lock) + nightly job |
+| I18 | One entitlement per organisation and snapshot; a repeated unlock charges nothing | DB (unique) |
+| I19 | Only platform-obtained snapshots of public registers can be `catalog`; customer documents are always `private` | DB (CHECK on source system + owner) |
+| I20 | A download is allowed only with an entitlement or by the snapshot's own organisation | App + RLS |
+| I21 | A submission's files are not snapshots until it is accepted | App |
+| I22 | A certified derived document names a translator | DB (CHECK) |
+| I23 | No portal text, badge or certificate uses ADR 0004's banned words | App (templates) + review |
 
 ## 6. Example: one Kolkata flat
 
@@ -193,4 +214,5 @@ It never says which one is right.
 2. Do we model builder–landowner development agreements in v0.1? They matter
    for new Kolkata projects but add a second chain of title.
 3. Should a lender be able to share a snapshot with another lender (consent
-   flow), or are snapshots strictly per organisation?
+   flow), or are snapshots strictly per organisation? Now sharper: the
+   document bank needs a reuse rule (doc 05, section 5).

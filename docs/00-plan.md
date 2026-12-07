@@ -33,12 +33,23 @@ A backend that:
    Hyperledger Fabric channel. Anyone holding a report can check it against the
    chain.
 
+6. **Serves a portal** (added 7 Dec 2026, doc 05): customers log in, keep a
+   list of properties, submit documents that the team reviews before they show,
+   unlock documents from a document bank grouped by property, and ask the team
+   to search for records that are missing. Delivery is portal-only, never email.
+
 Two go-to-market tracks share this one codebase:
 
 | Track | Customer | What they get |
 |---|---|---|
 | Lender diligence | Kolkata lenders' legal teams, panel advocates | Paid mismatch reports per property |
 | Government integration | WB departments, NIC Property Chain | Our snapshots and reports anchored in a form Property Chain can consume, not a rival registry |
+
+The co-founder meeting of 6 Dec 2026 makes **lawyers** the first channel for
+the lender track: they use the document bank for client files and do the legal
+interpretation themselves. Brokers come next; direct buyers and banks later.
+Revenue models (credits, lawyer prepaid tiers, one-time buyer fee, express fee)
+are shown in the pitch only; the prototype charges nothing.
 
 ### Evidence base
 
@@ -74,6 +85,10 @@ changes. See ADR 0002.
 - No scraping of government portals.
 - No tokens, NFTs or public-chain transactions in the product path.
 - No personal data on the blockchain, not even hashed field by field.
+- No AI legal analysis, and no machine translation presented as certified.
+- No email delivery of documents.
+- No sourcing through paid agents; RTI, certified copies or customer-obtained
+  records only.
 
 ## 4. Scope of v0.1 (first PR series)
 
@@ -101,8 +116,11 @@ In scope:
 - Report issuance with the wording guard.
 - REST API (OpenAPI 3.1 spec first) for cases, snapshots, observations, reports.
 
-Out of scope for v0.1: OCR, a UI, billing, multi-state support, NIC Property
-Chain live integration (we build the adapter interface and a stub).
+- Portal (doc 05): server-rendered pages, submissions and review queue,
+  document bank, unlock with granted credits, search requests.
+
+Out of scope for v0.1: OCR, payments and billing, multi-state support, NIC
+Property Chain live integration (we build the adapter interface and a stub).
 
 ## 5. Phases
 
@@ -112,10 +130,11 @@ Chain live integration (we build the adapter interface and a stub).
 | **1. Core model** | Migrations, Go domain types, repositories, unit + integration tests (Testcontainers) | `make test` green; all invariants in doc 02 have a test |
 | **2. Ledger + chain** | Postgres hash chain, outbox, Fabric chaincode, local network via Docker Compose | Tampering with any snapshot row is detected by `ledger verify`; batch hashes visible on Fabric |
 | **3. Diligence flow** | Cases, mismatch rules, report rendering and issuance | End-to-end test: 1 flat, 5 sources, 3 seeded mismatches all reported |
+| **3b. Portal prototype** | Doc 05 prototype cut on 1 to 2 real properties | Demo to 3 lawyers: login, document bank, unlock, freshness flag, ledger proof on each document |
 | **4. Pilot** | API hardening, auth (OIDC), RLS per organisation, deploy to one VM | 10 real reports run for one friendly lender or advocate |
 | **5. Government track** | Property Chain adapter against their published API, second Fabric org | One department or NIC team reviews a demo |
 
-Phases 1 to 3 are sequential. Phase 5 can start any time after phase 2.
+Phases 1 to 3b are sequential. Phase 5 can start any time after phase 2.
 
 ## 6. How we know it works
 
@@ -159,3 +178,7 @@ Phases 1 to 3 are sequential. Phase 5 can start any time after phase 2.
 2. Is there a target date for the first pilot report?
 3. Do we want OpenAPI-first (spec, then generated server stubs) or code-first?
    This plan assumes spec-first.
+4. Which 1 to 2 real properties does the prototype use? The meeting's examples
+   were rural plots; v0.1 is designed flats-first.
+5. Doc 05 open questions: document reuse across customers, front end, credits
+   per organisation.

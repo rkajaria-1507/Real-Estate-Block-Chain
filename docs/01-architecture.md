@@ -11,11 +11,14 @@ can be split out later without a data migration.
 flowchart LR
     subgraph Clients
         L[Lender / advocate<br/>REST client]
+        W2[Portal users<br/>browser]
         G[Govt / NIC<br/>Property Chain]
     end
 
     subgraph App["Go monolith (cmd/api, cmd/worker)"]
         API[HTTP API<br/>OpenAPI 3.1]
+        UI[portal pages<br/>html/template + htmx]
+        PT[portal<br/>review, bank, credits]
         EV[evidence]
         PR[property]
         DI[diligence<br/>mismatch rules, reports]
@@ -39,6 +42,10 @@ flowchart LR
     end
 
     L --> API
+    W2 --> UI --> PT
+    API --> PT
+    PT --> EV & LG
+    PT --> PG
     API --> EV & PR & DI
     EV --> S3
     EV --> KMS
@@ -65,6 +72,7 @@ flowchart LR
 | `ledger` | `ledger.entry`, `ledger.head`, `ledger.anchor` | Hash chain, verification, anchor bookkeeping |
 | `pii` | `pii.party` | Personal data, matching, erasure |
 | `platform` | `organisation`, `actor`, `ops.outbox` | Tenancy, identity, plumbing |
+| `portal` | `account_property`, `submission`, `search_request`, `credit_account`, `credit_entry`, `entitlement`, `snapshot_check`, `derived_document`, `access_log` | Customer portal, review queue, document bank, credits (doc 05) |
 
 Rule: a module reads another module's data through its Go interface, never
 through SQL joins in its own repository. Cross-module reads that are hot (for
@@ -119,6 +127,8 @@ internal/
     rules/        one file per mismatch rule, table-driven tests
   ledger/
   pii/
+  portal/         submissions, review queue, document bank, credits
+  web/            server-rendered pages (templates, htmx)
   platform/       config, db, logging, authn/z, outbox
   chain/          ChainAnchor interface + fabric implementation
   propertychain/  NIC Property Chain adapter (stub in v0.1)
