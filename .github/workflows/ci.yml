@@ -1,0 +1,65 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: registry
+          POSTGRES_PASSWORD: registry-ci
+          POSTGRES_DB: registry
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U registry" --health-interval 2s --health-timeout 3s --health-retries 30
+    env:
+      TEST_DATABASE_URL: postgres://registry:registry-ci@localhost:5432/registry?sslmode=disable
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: gofmt
+        run: test -z "$(gofmt -l ./cmd ./internal ./db ./chaincode)" || (gofmt -l ./cmd ./internal ./db ./chaincode; exit 1)
+      - name: vet
+        run: go vet ./...
+      - name: test (unit + integration against Postgres, race detector on)
+        run: go test -race -count=1 ./...
+      - name: migrations apply to an empty database from scratch
+        run: go run ./cmd/seed
+        env:
+          DATABASE_URL: postgres://registry:registry-ci@localhost:5432/registry?sslmode=disable
+          BLOB_DIR: /tmp/blobs
+      - name: ledger verifies after seeding
+        run: go run ./cmd/ledgerctl verify
+        env:
+          DATABASE_URL: postgres://registry:registry-ci@localhost:5432/registry?sslmode=disable
+
+  chaincode:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: chaincode/recordanchor
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: chaincode/recordanchor/go.mod
+      - run: go vet ./...
+      - run: go test -race ./...
+
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: docker build
+        run: docker build -t wb-records:ci .

@@ -1,0 +1,5 @@
+.git
+var
+chaincode
+docs
+*.test
