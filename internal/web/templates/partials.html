@@ -1,0 +1,16 @@
+{{define "sourcedFields"}}
+<label>Source
+  <select name="sourceSystem" required>{{range .Data.Sources}}<option value="{{.Code}}">{{.Label}}</option>{{end}}</select>
+</label>
+<label>Title <input name="title" required maxlength="200" placeholder="e.g. Certified copy of deed I-1234 of 2019"></label>
+<label>Obtained by
+  <select name="retrievalMethod" required>
+    <option value="certified_copy">Certified copy from the office</option>
+    <option value="rti">RTI reply</option>
+    <option value="public_portal_by_customer">Public portal, retrieved by the customer</option>
+  </select>
+</label>
+<label>Record reference <small>(deed no, khatian no, assessee no…)</small><input name="sourceRecordRef" maxlength="200"></label>
+<label>Record is as of <input type="date" name="recordAsOf" required max="{{today}}"></label>
+<label>File (PDF, JPEG or PNG) <input type="file" name="file" required accept="application/pdf,image/jpeg,image/png"></label>
+{{end}}

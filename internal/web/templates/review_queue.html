@@ -1,0 +1,22 @@
+{{define "content"}}
+<div class="page-head">
+  <div><h1>Review queue</h1><p class="muted">Most urgent first. Uploads become documents only when accepted.</p></div>
+  <div class="actions"><form method="post" action="/staff/review/next"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="btn">Claim next</button></form></div>
+</div>
+{{if .Data}}
+<table class="list">
+  <thead><tr><th>Customer</th><th>Property</th><th>Status</th><th>Due</th><th></th></tr></thead>
+  <tbody>
+  {{range .Data}}
+  <tr>
+    <td>{{.Organisation}}</td>
+    <td>{{.PropertyLabel}}</td>
+    <td><span class="status s-{{.Status}}">{{label .Status}}</span></td>
+    <td>{{date .DueAt}}{{if overdue .DueAt .Status}} <span class="badge red">overdue</span>{{end}}</td>
+    <td><a href="/app/submissions/{{.ID}}">Open</a></td>
+  </tr>
+  {{end}}
+  </tbody>
+</table>
+{{else}}<div class="empty"><p>The queue is empty.</p></div>{{end}}
+{{end}}

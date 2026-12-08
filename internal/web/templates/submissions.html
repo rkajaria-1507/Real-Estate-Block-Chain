@@ -1,0 +1,22 @@
+{{define "content"}}
+<div class="page-head">
+  <div><h1>My uploads</h1><p class="muted">Uploads are reviewed by our team before they appear on a property.</p></div>
+  <div class="actions"><a class="btn" href="/app/submissions/new">Add your land data here</a></div>
+</div>
+{{if .Data}}
+<table class="list">
+  <thead><tr><th>Property</th><th>Status</th><th>Sent</th><th>Review due</th><th></th></tr></thead>
+  <tbody>
+  {{range .Data}}
+  <tr>
+    <td>{{.PropertyLabel}}</td>
+    <td><span class="status s-{{.Status}}">{{label .Status}}</span></td>
+    <td>{{date .SubmittedAt}}</td>
+    <td>{{date .DueAt}}</td>
+    <td><a href="/app/submissions/{{.ID}}">Open</a></td>
+  </tr>
+  {{end}}
+  </tbody>
+</table>
+{{else}}<div class="empty"><p>No uploads yet.</p></div>{{end}}
+{{end}}

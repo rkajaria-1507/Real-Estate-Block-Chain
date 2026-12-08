@@ -1,0 +1,81 @@
+{{define "content"}}
+{{$d := .Data.Doc}}
+<p class="crumbs">{{if $d.PropertyUnitID}}<a href="/app/properties/{{$d.PropertyUnitID}}">{{$d.PropertyLabel}}</a>{{else}}{{$d.PropertyLabel}} (land){{end}} /</p>
+<div class="page-head">
+  <div>
+    <span class="tag">{{$d.SourceLabel}}</span>
+    <h1>{{$d.Title}}</h1>
+    <p>Record as of <b>{{date $d.RecordAsOf}}</b> · retrieved {{when $d.RetrievedAt}} · {{label $d.RetrievalMethod}}</p>
+    {{if gt $d.UpdatesWaiting 0}}<p><span class="badge amber">Updated on {{date $d.LatestAsOf}} · {{$d.UpdatesWaiting}} {{plural $d.UpdatesWaiting "update" "updates"}} waiting</span></p>{{end}}
+    {{if $d.WithdrawnAt}}<p><span class="badge grey">No longer available since {{date $d.WithdrawnAt}}</span></p>{{end}}
+  </div>
+  <div class="actions">
+    {{if or $d.CanOpen (staff .P)}}
+      <a class="btn ghost" href="/app/documents/{{$d.ID}}/file" target="_blank" rel="noopener">View</a>
+      <a class="btn" href="/app/documents/{{$d.ID}}/file?download=1">Download</a>
+    {{else if .Data.Quote}}
+      {{if .Data.Quote.Allowed}}
+      <form method="post" action="/app/documents/{{$d.ID}}/unlock">
+        <input type="hidden" name="csrf" value="{{.CSRF}}">
+        <input type="hidden" name="idempotencyKey" value="{{.Data.IdemKey}}">
+        <button class="btn">Unlock{{if .Data.Quote.Description}} · {{.Data.Quote.Description}}{{end}}</button>
+      </form>
+      {{else}}<p class="muted">{{.Data.Quote.DenyReason}}</p>{{end}}
+    {{end}}
+  </div>
+</div>
+
+<section class="split">
+  <div>
+    <div class="panel">
+      <h3>About this record</h3>
+      <dl class="kv">
+        <dt>Source</dt><dd>{{$d.SourceLabel}}</dd>
+        <dt>Kept by</dt><dd>{{$d.Custodian}}</dd>
+        {{if $d.SourceRecordRef}}<dt>Record reference</dt><dd>{{$d.SourceRecordRef}}</dd>{{end}}
+        <dt>Record as of</dt><dd>{{date $d.RecordAsOf}}</dd>
+        <dt>Retrieved</dt><dd>{{when $d.RetrievedAt}}</dd>
+        <dt>How obtained</dt><dd>{{label $d.RetrievalMethod}}</dd>
+        <dt>File</dt><dd>{{$d.MediaType}}, {{size $d.SizeBytes}}</dd>
+        <dt>Visibility</dt><dd>{{label $d.Visibility}}{{if $d.Owned}} (held by your organisation){{end}}</dd>
+        {{if $d.Unlocked}}<dt>Unlocked</dt><dd>{{when $d.UnlockedAt}}, for your whole organisation</dd>{{end}}
+      </dl>
+      <p class="muted small">This page states what the source showed on the date above. It is not a title opinion.</p>
+    </div>
+    {{if .Data.Access}}
+    <div class="panel">
+      <h3>Access log</h3>
+      <table class="list compact">
+        <thead><tr><th>When</th><th>Action</th><th>Organisation</th></tr></thead>
+        <tbody>{{range .Data.Access}}<tr><td>{{when .At}}</td><td>{{.Action}}</td><td>{{.Org}}</td></tr>{{end}}</tbody>
+      </table>
+    </div>
+    {{end}}
+  </div>
+  <aside>
+    <div class="panel proof">
+      <h3>Fingerprint and ledger</h3>
+      <p class="muted small">SHA-256 of the stored file. A downloaded copy should hash to exactly this value.</p>
+      <code class="hash">{{$d.ContentSHA256}}</code>
+      {{if .Data.Entry}}
+      <dl class="kv">
+        <dt>Ledger entry</dt><dd>#{{.Data.Entry.Seq}}, {{when .Data.Entry.RecordedAt}}</dd>
+        <dt>Entry hash</dt><dd><code title="{{.Data.EntryHash}}">{{short .Data.EntryHash}}</code></dd>
+        <dt>Links to</dt><dd><code title="{{.Data.PrevHash}}">{{short .Data.PrevHash}}</code></dd>
+      </dl>
+      {{if .Data.Anchor}}
+        <p><span class="badge {{if eq .Data.Anchor.Status "confirmed"}}green{{else}}amber{{end}}">{{label .Data.Anchor.Status}}</span>
+        on {{label .Data.Anchor.Method}}</p>
+        <dl class="kv">
+          <dt>Batch</dt><dd>entries #{{.Data.Anchor.FromSeq}} to #{{.Data.Anchor.ToSeq}}</dd>
+          {{if .Data.Anchor.ExternalRef}}<dt>Transaction</dt><dd><code>{{short .Data.Anchor.ExternalRef}}</code></dd>{{end}}
+          <dt>Merkle root</dt><dd><code title="{{.Data.Anchor.MerkleRoot}}">{{short .Data.Anchor.MerkleRoot}}</code></dd>
+        </dl>
+      {{else}}
+        <p><span class="badge grey">Waiting for the next anchor batch</span></p>
+      {{end}}
+      {{end}}
+    </div>
+  </aside>
+</section>
+{{end}}

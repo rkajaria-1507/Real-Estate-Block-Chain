@@ -1,0 +1,22 @@
+{{define "content"}}
+<section class="narrow">
+  <h1>Add your land data</h1>
+  {{if .Data.Properties}}
+  <p class="muted">Start an upload for one property. You can attach several files, then send them for review.</p>
+  <form method="post" action="/app/submissions" class="stack">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <label>Property
+      <select name="propertyId" required>
+        {{$sel := .Data.Selected}}
+        {{range .Data.Properties}}<option value="{{.ID}}" {{if eq .ID.String $sel}}selected{{end}}>{{.Label}}</option>{{end}}
+      </select>
+    </label>
+    <label>Note for the reviewer <small>(optional)</small><textarea name="note" maxlength="2000" rows="3" placeholder="What are these documents? Where did they come from?"></textarea></label>
+    <button class="btn">Continue</button>
+  </form>
+  {{else}}
+  <p>Add a property first, then upload documents for it.</p>
+  <a class="btn" href="/app/properties/new">+ Add new property</a>
+  {{end}}
+</section>
+{{end}}

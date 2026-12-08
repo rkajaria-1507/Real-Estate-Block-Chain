@@ -13,8 +13,72 @@ was not altered.
 It is **not** a land registry and never claims a title is "verified". A report
 says "matched source X on date Y", nothing more.
 
-> Status: design phase. Start with [`docs/`](docs/README.md). Code follows the
-> design once it is reviewed.
+> Status: working prototype. Everything below runs; nothing charges money, and
+> the sample properties are fictional.
+
+## Run it
+
+```sh
+make up                      # docker compose: Postgres, API/portal, anchoring worker, seed
+open http://localhost:8080
+```
+
+Without Docker (Go 1.26 and a local Postgres):
+
+```sh
+export DATABASE_URL=postgres://postgres@localhost:5432/registry?sslmode=disable
+export BLOB_MASTER_KEY=$(openssl rand -base64 32) EMBEDDED_WORKER=true
+go run ./cmd/seed && go run ./cmd/api
+```
+
+Demo logins (password `demo-password-2026`, set `SEED_PASSWORD` to change):
+
+| Email | Who | What to try |
+|---|---|---|
+| advocate@demo.local | Admin of a law firm (first customer channel) | Property list, document bank, unlock, the "updated" badge, search requests |
+| associate@demo.local | Member of the same firm | Sees what the firm unlocked; entitlements belong to the organisation |
+| owner@demo.local | A flat owner | Upload a document; it waits in the review queue |
+| otherfirm@demo.local | A second firm | Cannot see the first firm's properties or private documents (404, not 403) |
+| reviewer@demo.local | Platform reviewer | Review queue: claim, accept, reject, ask for more |
+| records@demo.local | Platform records team | Sourcing queue: start, attach what was obtained, close |
+| admin@demo.local | Platform admin | Ledger page: chain check, anchors, inclusion proofs |
+
+Seeded data: a flat (4B, "Sample Heights", Ward 999) and a rural plot (mouza
+"Kalpanagar", JL 999, RS dag 777 now LR dag 9999). Both are invented.
+
+## What is in the box
+
+| Path | What |
+|---|---|
+| `db/migrations` | Schema in 8 goose migrations. Invariants live in the database: state machines, immutability triggers, exclusion constraints, the hash chain |
+| `internal/ledger` | Append-only SHA-256 hash chain (single writer via `ledger.append()`), RFC 6962 Merkle batches, verification in Go and in SQL |
+| `internal/chain` | Anchoring worker. Backends: `none`, `simulated` (default), `fabric` (Gateway SDK) |
+| `chaincode/recordanchor` | Fabric chaincode (own Go module) that stores batch roots, write-once |
+| `internal/billing` | Pricing behind a `Policy` interface. Only `free` is active; see ADR 0006 |
+| `internal/{property,documents,review,searchreq,auth}` | Domain services |
+| `internal/web` | Portal: server-rendered Go templates, no JavaScript |
+| `internal/httpapi`, `api/openapi.yaml` | JSON API (`/api/v1`, bearer tokens) |
+| `internal/seed` | Demo organisations, users and the two sample properties |
+
+Settings that change behaviour (`deploy/compose/app.env` lists them all):
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `DOCUMENT_SHARING` | `off` | `catalog` lets platform-sourced records be reused across customers |
+| `BILLING_POLICY` | `free` | Which pricing strategy quotes and charges |
+| `ANCHOR_BACKEND` | `simulated` | `fabric` needs a network (see `deploy/fabric`) |
+| `REVIEW_SLA` / `SEARCH_SLA` | 7 days / 14 days | Due dates in the queues |
+
+## Tests
+
+```sh
+make test-unit                                     # no database needed
+TEST_DATABASE_URL=postgres://postgres@localhost:5432/postgres make test   # creates a throwaway DB per test package
+make chaincode-test lint
+```
+
+In production the app connects as the `registry_app` role (migration 00008),
+which cannot update or delete ledger rows. Locally it connects as the owner.
 
 ## Documents
 

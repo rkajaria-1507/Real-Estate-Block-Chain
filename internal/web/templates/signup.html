@@ -1,0 +1,19 @@
+{{define "content"}}
+<section class="auth">
+  <h1>Create an account</h1>
+  <form method="post" action="/signup" class="stack">
+    <fieldset class="choice">
+      <legend>I am</legend>
+      <label><input type="radio" name="kind" value="law_firm" {{if eq .Data.Kind "law_firm"}}checked{{end}}> an advocate or law firm</label>
+      <label><input type="radio" name="kind" value="broker" {{if eq .Data.Kind "broker"}}checked{{end}}> a broker</label>
+      <label><input type="radio" name="kind" value="individual" {{if eq .Data.Kind "individual"}}checked{{end}}> an owner or buyer</label>
+    </fieldset>
+    <label>Firm name <small>(leave blank if you are an individual)</small><input name="orgName" value="{{.Data.OrgName}}" maxlength="200"></label>
+    <label>Your name <input name="name" value="{{.Data.Name}}" required maxlength="200"></label>
+    <label>Email <input type="email" name="email" value="{{.Data.Email}}" required autocomplete="username"></label>
+    <label>Password <small>(at least 10 characters)</small><input type="password" name="password" required minlength="10" autocomplete="new-password"></label>
+    <button class="btn">Create account</button>
+  </form>
+  <p class="muted">We never ask for Aadhaar.</p>
+</section>
+{{end}}

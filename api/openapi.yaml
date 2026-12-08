@@ -1,0 +1,302 @@
+openapi: 3.1.0
+info:
+  title: WB Property Records API
+  version: 0.1.0
+  description: |
+    JSON API for the portal prototype. Authenticate with POST /auth/login and
+    send `Authorization: Bearer <token>`. Errors are RFC 9457 problem documents.
+    Ids are UUIDv7. A resource you may not see answers 404, never 403, so ids
+    cannot be probed. Wording follows ADR 0004: fields describe what a source
+    showed and when; nothing here says "verified".
+servers:
+  - url: /api/v1
+security:
+  - bearer: []
+components:
+  securitySchemes:
+    bearer: { type: http, scheme: bearer }
+  parameters:
+    id: { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+  responses:
+    Problem:
+      description: Error
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+    NoContent: { description: Done }
+  schemas:
+    Problem:
+      type: object
+      properties:
+        type: { type: string }
+        title: { type: string }
+        status: { type: integer }
+        detail: { type: string }
+        requestId: { type: string }
+    Id:
+      type: object
+      properties: { id: { type: string, format: uuid } }
+    Identifier:
+      type: object
+      properties:
+        scheme: { type: string, examples: [wb_lr_dag] }
+        schemeLabel: { type: string }
+        value: { type: string }
+        scope: { type: string, description: Admin area the value is unique within }
+        validFrom: { type: string, format: date-time }
+        validTo: { type: [string, "null"], format: date-time }
+        onLand: { type: boolean }
+    Property:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        kind: { type: string, enum: [flat, plot, independent_house, building, commercial_unit] }
+        label: { type: string }
+        address: { type: string }
+        locality: { type: string }
+        provenance: { type: string, enum: [customer_stub, platform_curated] }
+        identifiers: { type: array, items: { $ref: "#/components/schemas/Identifier" } }
+    PropertyCreate:
+      type: object
+      required: [kind, label, localityId]
+      properties:
+        kind: { type: string, enum: [flat, plot, independent_house] }
+        label: { type: string, maxLength: 200 }
+        address: { type: string, maxLength: 500 }
+        localityId: { type: string, format: uuid, description: A ward or mouza }
+        identifierScheme: { type: string, examples: [kmc_assessee_no, wb_lr_dag] }
+        identifierValue: { type: string, description: Bengali digits accepted }
+    Document:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        title: { type: string }
+        sourceSystem: { type: string }
+        sourceLabel: { type: string }
+        custodian: { type: string }
+        retrievalMethod: { type: string, enum: [customer_upload, certified_copy, rti, public_portal_by_customer, api] }
+        sourceRecordRef: { type: string }
+        recordAsOf: { type: string, format: date-time }
+        retrievedAt: { type: string, format: date-time }
+        contentSha256: { type: string, pattern: "^[0-9a-f]{64}$" }
+        sizeBytes: { type: integer }
+        mediaType: { type: string }
+        visibility: { type: string, enum: [private, catalog] }
+        owned: { type: boolean, description: Held by the caller's organisation }
+        unlocked: { type: boolean }
+        latestAsOf: { type: string, format: date-time, description: Newest record date in this document's series }
+        updatesWaiting: { type: integer, description: Newer copies of the same record the caller has not unlocked }
+    Quote:
+      type: object
+      properties:
+        Allowed: { type: boolean }
+        DenyReason: { type: string }
+        PriceMinor: { type: integer }
+        PriceUnit: { type: string }
+        Description: { type: string }
+    Entitlement:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        documentId: { type: string, format: uuid }
+        policy: { type: string, examples: [free] }
+        priceMinor: { type: integer }
+        priceUnit: { type: string }
+        alreadyHeld: { type: boolean }
+        owned: { type: boolean }
+    Submission:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        propertyId: { type: string, format: uuid }
+        status: { type: string, enum: [draft, submitted, in_review, needs_info, accepted, rejected, withdrawn] }
+        dueAt: { type: [string, "null"], format: date-time }
+        decisionReason: { type: string }
+        files:
+          type: array
+          items:
+            type: object
+            properties:
+              id: { type: string, format: uuid }
+              filename: { type: string }
+              sha256: { type: string }
+              documentId: { type: [string, "null"], format: uuid }
+    SearchRequest:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        propertyId: { type: [string, "null"], format: uuid }
+        addressText: { type: string }
+        landDetails: { type: string }
+        priority: { type: string, enum: [standard, express] }
+        status: { type: string, enum: [open, sourcing, fulfilled, not_found, cancelled] }
+        route: { type: string, enum: [rti, certified_copy, customer_obtained, public_portal_by_customer] }
+        dueAt: { type: string, format: date-time }
+        outcomeNote: { type: string }
+        documentCount: { type: integer }
+paths:
+  /auth/login:
+    post:
+      security: []
+      summary: Log in and get a bearer token (rate limited per IP and email)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [email, password], properties: { email: { type: string }, password: { type: string } } }
+      responses:
+        "200": { description: Token, content: { application/json: { schema: { type: object, properties: { token: { type: string }, expiresAt: { type: string, format: date-time } } } } } }
+        "422": { $ref: "#/components/responses/Problem" }
+  /auth/logout:
+    post: { summary: Revoke the token, responses: { "204": { $ref: "#/components/responses/NoContent" } } }
+  /me:
+    get: { summary: The caller and their organisation, responses: { "200": { description: Me } } }
+  /localities:
+    get: { summary: Wards and mouzas, responses: { "200": { description: List } } }
+  /identifier-schemes:
+    get: { summary: Identifier schemes (dag, premises no...), responses: { "200": { description: List } } }
+  /properties:
+    get:
+      summary: "The organisation's property list (staff see all)"
+      responses: { "200": { description: List, content: { application/json: { schema: { type: object, properties: { items: { type: array, items: { $ref: "#/components/schemas/Property" } } } } } } } }
+    post:
+      summary: Add a property. If the identifier already exists, the existing property is linked (200) instead of a duplicate (201).
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/PropertyCreate" } } } }
+      responses:
+        "201": { description: Created }
+        "200": { description: Existing property linked }
+        "422": { $ref: "#/components/responses/Problem" }
+  /properties/{id}:
+    get:
+      parameters: [{ $ref: "#/components/parameters/id" }]
+      responses: { "200": { description: Property, content: { application/json: { schema: { $ref: "#/components/schemas/Property" } } } }, "404": { $ref: "#/components/responses/Problem" } }
+  /properties/{id}/documents:
+    get:
+      summary: Document bank for one property, including records about the land under it
+      parameters: [{ $ref: "#/components/parameters/id" }]
+      responses: { "200": { description: List, content: { application/json: { schema: { type: object, properties: { items: { type: array, items: { $ref: "#/components/schemas/Document" } } } } } } } }
+  /properties/{id}/sourced-documents:
+    post:
+      summary: Staff only. Store a record the platform obtained (multipart)
+      parameters: [{ $ref: "#/components/parameters/id" }]
+      requestBody:
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file, sourceSystem, title, retrievalMethod, recordAsOf]
+              properties:
+                file: { type: string, format: binary }
+                sourceSystem: { type: string }
+                title: { type: string }
+                retrievalMethod: { type: string, enum: [certified_copy, rti, public_portal_by_customer, api] }
+                sourceRecordRef: { type: string }
+                recordAsOf: { type: string, format: date }
+                searchRequestId: { type: string, format: uuid }
+      responses: { "201": { description: Stored, content: { application/json: { schema: { $ref: "#/components/schemas/Id" } } } } }
+  /documents:
+    get: { summary: Every document the caller can see, responses: { "200": { description: List } } }
+  /documents/{id}:
+    get:
+      summary: Document, its ledger entry and anchor
+      parameters: [{ $ref: "#/components/parameters/id" }]
+      responses: { "200": { description: Document }, "404": { $ref: "#/components/responses/Problem" } }
+  /documents/{id}/quote:
+    get:
+      summary: What unlocking would cost under the active billing policy
+      parameters: [{ $ref: "#/components/parameters/id" }]
+      responses: { "200": { description: Quote, content: { application/json: { schema: { $ref: "#/components/schemas/Quote" } } } } }
+  /documents/{id}/unlock:
+    post:
+      summary: Unlock for the caller's whole organisation. Idempotent.
+      parameters:
+        - { $ref: "#/components/parameters/id" }
+        - { name: Idempotency-Key, in: header, required: true, schema: { type: string, minLength: 8, maxLength: 200 } }
+      responses:
+        "201": { description: Unlocked, content: { application/json: { schema: { $ref: "#/components/schemas/Entitlement" } } } }
+        "200": { description: Already unlocked or owned; nothing charged }
+        "409": { $ref: "#/components/responses/Problem" }
+  /documents/{id}/download:
+    get:
+      summary: The file. Logged in the access log before any byte is sent. Header X-Content-SHA256 carries the ledger fingerprint.
+      parameters: [{ $ref: "#/components/parameters/id" }, { name: purpose, in: query, schema: { type: string } }]
+      responses: { "200": { description: File }, "403": { $ref: "#/components/responses/Problem" } }
+  /submissions:
+    get: { summary: The organisation's uploads, responses: { "200": { description: List } } }
+    post:
+      summary: Start a draft upload for a property on the caller's list
+      requestBody: { content: { application/json: { schema: { type: object, required: [propertyId], properties: { propertyId: { type: string, format: uuid }, note: { type: string } } } } } }
+      responses: { "201": { description: Created, content: { application/json: { schema: { $ref: "#/components/schemas/Id" } } } } }
+  /submissions/{id}:
+    get:
+      parameters: [{ $ref: "#/components/parameters/id" }]
+      responses: { "200": { description: Submission, content: { application/json: { schema: { $ref: "#/components/schemas/Submission" } } } } }
+  /submissions/{id}/files:
+    post:
+      summary: Attach a PDF, JPEG or PNG (type sniffed from content, max 20 MB)
+      parameters: [{ $ref: "#/components/parameters/id" }]
+      requestBody: { content: { multipart/form-data: { schema: { type: object, properties: { file: { type: string, format: binary } } } } } }
+      responses: { "201": { description: Attached }, "409": { $ref: "#/components/responses/Problem" }, "413": { $ref: "#/components/responses/Problem" } }
+  /submissions/{id}/submit:
+    post: { parameters: [{ $ref: "#/components/parameters/id" }], responses: { "204": { $ref: "#/components/responses/NoContent" } } }
+  /submissions/{id}/withdraw:
+    post: { parameters: [{ $ref: "#/components/parameters/id" }], responses: { "204": { $ref: "#/components/responses/NoContent" } } }
+  /review/queue:
+    get: { summary: Reviewer queue, overdue first, responses: { "200": { description: List } } }
+  /review/claim-next:
+    post: { summary: Claim the most urgent item (SKIP LOCKED), responses: { "200": { description: Claimed id } } }
+  /review/{id}/claim:
+    post: { parameters: [{ $ref: "#/components/parameters/id" }], responses: { "204": { $ref: "#/components/responses/NoContent" }, "409": { $ref: "#/components/responses/Problem" } } }
+  /review/{id}/release:
+    post: { parameters: [{ $ref: "#/components/parameters/id" }], responses: { "204": { $ref: "#/components/responses/NoContent" } } }
+  /review/{id}/decision:
+    post:
+      summary: Accept (each file becomes an immutable private document), reject, or ask for more information
+      parameters: [{ $ref: "#/components/parameters/id" }]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [outcome]
+              properties:
+                outcome: { type: string, enum: [accept, reject, needs_info] }
+                reason: { type: string }
+                files:
+                  type: array
+                  items: { type: object, properties: { fileId: { type: string, format: uuid }, title: { type: string }, sourceRecordRef: { type: string }, recordAsOf: { type: string, format: date } } }
+      responses: { "204": { $ref: "#/components/responses/NoContent" } }
+  /search-requests:
+    get: { summary: The organisation's search requests, responses: { "200": { description: List } } }
+    post:
+      requestBody: { content: { application/json: { schema: { type: object, properties: { propertyId: { type: string, format: uuid }, addressText: { type: string }, landDetails: { type: string }, priority: { type: string, enum: [standard, express] } } } } } }
+      responses: { "201": { description: Created } }
+  /search-requests/{id}:
+    get:
+      parameters: [{ $ref: "#/components/parameters/id" }]
+      responses: { "200": { description: Request, content: { application/json: { schema: { $ref: "#/components/schemas/SearchRequest" } } } } }
+  /search-requests/{id}/cancel:
+    post: { parameters: [{ $ref: "#/components/parameters/id" }], responses: { "204": { $ref: "#/components/responses/NoContent" } } }
+  /sourcing/queue:
+    get: { summary: Staff queue of open requests, responses: { "200": { description: List } } }
+  /sourcing/{id}/start:
+    post:
+      parameters: [{ $ref: "#/components/parameters/id" }]
+      requestBody: { content: { application/json: { schema: { type: object, properties: { propertyId: { type: string, format: uuid }, route: { type: string, enum: [rti, certified_copy, customer_obtained, public_portal_by_customer] } } } } } }
+      responses: { "204": { $ref: "#/components/responses/NoContent" } }
+  /sourcing/{id}/close:
+    post:
+      parameters: [{ $ref: "#/components/parameters/id" }]
+      requestBody: { content: { application/json: { schema: { type: object, properties: { outcome: { type: string, enum: [fulfilled, not_found] }, note: { type: string }, sourcingCostPaise: { type: integer } } } } } }
+      responses: { "204": { $ref: "#/components/responses/NoContent" } }
+  /ledger/head:
+    get: { summary: Staff. Last seq and hash, responses: { "200": { description: Head } } }
+  /ledger/verify:
+    get: { summary: Staff. Recompute the chain in Go and in SQL, responses: { "200": { description: Result } } }
+  /ledger/anchors:
+    get: { summary: Staff. Recent anchor batches, responses: { "200": { description: List } } }
+  /ledger/entries/{seq}/proof:
+    get:
+      summary: Staff. RFC 6962 audit path tying one entry to its anchored batch root
+      parameters: [{ name: seq, in: path, required: true, schema: { type: integer, minimum: 1 } }]
+      responses: { "200": { description: Proof }, "404": { $ref: "#/components/responses/Problem" } }

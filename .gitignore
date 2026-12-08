@@ -13,3 +13,5 @@ vendor/
 .idea/
 .vscode/
 .DS_Store
+# Local runtime data
+var/
