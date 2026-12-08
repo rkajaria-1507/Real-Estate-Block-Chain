@@ -1,0 +1,206 @@
+// Package config reads service configuration from the environment. Every knob
+// that encodes an undecided product question (document sharing, billing
+// policy, anchoring backend) is configuration with a safe default, so changing
+// the decision is a deploy, not a code change.
+package config
+
+import (
+	"encoding/base64"
+	"errors"
+	"fmt"
+	"os"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// SharingMode controls whether catalog documents are visible beyond the
+// organisations that asked for them (doc 05 s5). Undecided: default off.
+type SharingMode string
+
+const (
+	SharingOff     SharingMode = "off"
+	SharingCatalog SharingMode = "catalog"
+)
+
+// Config is the full service configuration.
+type Config struct {
+	Env              string // "development" | "production"
+	HTTPAddr         string
+	DatabaseURL      string
+	RunMigrations    bool
+	BlobDir          string
+	BlobMasterKey    []byte // 32 bytes, AES-256 key-encryption key
+	BlobMasterKeyID  string
+	SecureCookies    bool
+	SessionTTL       time.Duration
+	MaxUploadBytes   int64
+	ReviewSLA        time.Duration
+	SearchSLA        time.Duration
+	SearchExpressSLA time.Duration
+
+	DocumentSharing SharingMode
+	CatalogOrgKinds []string // org kinds that may see catalog docs when sharing is on
+
+	BillingPolicy string // name of the billing.Policy to use; "free" is the only one built
+
+	AnchorBackend    string // "none" | "simulated" | "fabric"
+	AnchorInterval   time.Duration
+	AnchorBatchMax   int
+	AnchorMaxWait    time.Duration
+	EmbeddedWorker   bool // run the anchor worker inside the api process (dev convenience)
+	Fabric           FabricConfig
+	TrustedProxyHops int
+}
+
+// FabricConfig holds the Fabric Gateway connection settings.
+type FabricConfig struct {
+	PeerEndpoint string
+	GatewayPeer  string // TLS server name override
+	TLSCertPath  string
+	MSPID        string
+	CertPath     string
+	KeyPath      string
+	Channel      string
+	Chaincode    string
+	StateCode    string
+}
+
+// Load reads configuration and validates it. It fails closed: an invalid
+// value is an error, never silently replaced by a default.
+func Load() (Config, error) {
+	var errs []error
+	c := Config{
+		Env:              str("APP_ENV", "development"),
+		HTTPAddr:         str("HTTP_ADDR", ":8080"),
+		DatabaseURL:      str("DATABASE_URL", ""),
+		RunMigrations:    boolean("RUN_MIGRATIONS", true, &errs),
+		BlobDir:          str("BLOB_DIR", "./var/blobs"),
+		BlobMasterKeyID:  str("BLOB_MASTER_KEY_ID", "local-1"),
+		SessionTTL:       duration("SESSION_TTL", 12*time.Hour, &errs),
+		MaxUploadBytes:   int64(integer("MAX_UPLOAD_BYTES", 20<<20, &errs)),
+		ReviewSLA:        duration("REVIEW_SLA", 7*24*time.Hour, &errs),
+		SearchSLA:        duration("SEARCH_SLA", 14*24*time.Hour, &errs),
+		SearchExpressSLA: duration("SEARCH_EXPRESS_SLA", 3*24*time.Hour, &errs),
+		DocumentSharing:  SharingMode(str("DOCUMENT_SHARING", string(SharingOff))),
+		CatalogOrgKinds:  list("CATALOG_ORG_KINDS", []string{"law_firm", "lender"}),
+		BillingPolicy:    str("BILLING_POLICY", "free"),
+		AnchorBackend:    str("ANCHOR_BACKEND", "simulated"),
+		AnchorInterval:   duration("ANCHOR_INTERVAL", 10*time.Second, &errs),
+		AnchorBatchMax:   integer("ANCHOR_BATCH_MAX", 500, &errs),
+		AnchorMaxWait:    duration("ANCHOR_MAX_WAIT", 60*time.Second, &errs),
+		EmbeddedWorker:   boolean("EMBEDDED_WORKER", false, &errs),
+		TrustedProxyHops: integer("TRUSTED_PROXY_HOPS", 0, &errs),
+		Fabric: FabricConfig{
+			PeerEndpoint: str("FABRIC_PEER_ENDPOINT", "localhost:7051"),
+			GatewayPeer:  str("FABRIC_GATEWAY_PEER", "peer0.org1.example.com"),
+			TLSCertPath:  str("FABRIC_TLS_CERT", ""),
+			MSPID:        str("FABRIC_MSP_ID", "Org1MSP"),
+			CertPath:     str("FABRIC_CERT", ""),
+			KeyPath:      str("FABRIC_KEY", ""),
+			Channel:      str("FABRIC_CHANNEL", "wb-records"),
+			Chaincode:    str("FABRIC_CHAINCODE", "recordanchor"),
+			StateCode:    str("FABRIC_STATE_CODE", "WB"),
+		},
+	}
+	c.SecureCookies = boolean("SECURE_COOKIES", c.Env == "production", &errs)
+
+	if c.DatabaseURL == "" {
+		errs = append(errs, errors.New("DATABASE_URL is required"))
+	}
+	switch c.DocumentSharing {
+	case SharingOff, SharingCatalog:
+	default:
+		errs = append(errs, fmt.Errorf("DOCUMENT_SHARING must be off or catalog, got %q", c.DocumentSharing))
+	}
+	switch c.AnchorBackend {
+	case "none", "simulated", "fabric":
+	default:
+		errs = append(errs, fmt.Errorf("ANCHOR_BACKEND must be none, simulated or fabric, got %q", c.AnchorBackend))
+	}
+	if c.Env == "production" && c.AnchorBackend == "simulated" {
+		errs = append(errs, errors.New("ANCHOR_BACKEND=simulated is not allowed in production"))
+	}
+	if c.AnchorBatchMax < 1 || c.AnchorBatchMax > 10000 {
+		errs = append(errs, errors.New("ANCHOR_BATCH_MAX must be between 1 and 10000"))
+	}
+	if c.MaxUploadBytes < 1024 {
+		errs = append(errs, errors.New("MAX_UPLOAD_BYTES is too small"))
+	}
+
+	if raw := os.Getenv("BLOB_MASTER_KEY"); raw != "" {
+		k, err := base64.StdEncoding.DecodeString(raw)
+		if err != nil || len(k) != 32 {
+			errs = append(errs, errors.New("BLOB_MASTER_KEY must be 32 bytes, base64-encoded"))
+		}
+		c.BlobMasterKey = k
+	} else if c.Env == "production" {
+		errs = append(errs, errors.New("BLOB_MASTER_KEY is required in production"))
+	} else {
+		// Development only: a fixed, publicly known key. Documents encrypted with
+		// it are not protected; the server logs a warning at start-up.
+		c.BlobMasterKey = []byte("dev-only-insecure-key-0123456789")
+		c.BlobMasterKeyID = "dev-insecure"
+	}
+	return c, errors.Join(errs...)
+}
+
+// IsProduction reports whether the service runs in production mode.
+func (c Config) IsProduction() bool { return c.Env == "production" }
+
+func str(key, def string) string {
+	if v, ok := os.LookupEnv(key); ok && strings.TrimSpace(v) != "" {
+		return strings.TrimSpace(v)
+	}
+	return def
+}
+
+func list(key string, def []string) []string {
+	v := str(key, "")
+	if v == "" {
+		return def
+	}
+	var out []string
+	for _, p := range strings.Split(v, ",") {
+		if p = strings.TrimSpace(p); p != "" {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+func boolean(key string, def bool, errs *[]error) bool {
+	v := str(key, "")
+	if v == "" {
+		return def
+	}
+	b, err := strconv.ParseBool(v)
+	if err != nil {
+		*errs = append(*errs, fmt.Errorf("%s: %w", key, err))
+	}
+	return b
+}
+
+func integer(key string, def int, errs *[]error) int {
+	v := str(key, "")
+	if v == "" {
+		return def
+	}
+	n, err := strconv.Atoi(v)
+	if err != nil {
+		*errs = append(*errs, fmt.Errorf("%s: %w", key, err))
+	}
+	return n
+}
+
+func duration(key string, def time.Duration, errs *[]error) time.Duration {
+	v := str(key, "")
+	if v == "" {
+		return def
+	}
+	d, err := time.ParseDuration(v)
+	if err != nil || d <= 0 {
+		*errs = append(*errs, fmt.Errorf("%s: must be a positive duration like 168h", key))
+	}
+	return d
+}
