@@ -3,6 +3,7 @@ package chain
 import (
 	"context"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -16,8 +17,19 @@ import (
 	"github.com/rkajaria-1507/real-estate-block-chain/internal/platform/ids"
 )
 
-// advisoryKey makes one worker the anchorer at a time across replicas.
-const advisoryKey int64 = 0x5245424c45444752 // "REBLEDGR"
+// leaseTTL bounds how long one tick may hold the anchoring lease. It must
+// exceed the slowest AnchorBatch call; if a holder dies, another worker takes
+// over after it expires. An overrun is safe, only wasteful: a batch is written
+// as 'submitting' before the external call and the anchor_contiguous trigger
+// rejects overlapping ranges.
+const leaseTTL = 2 * time.Minute
+
+// The lease is a row (ledger.worker_lease, migration 00010), not a session
+// advisory lock. Session locks break behind a transaction-mode pooler such as
+// Supabase's Supavisor or PgBouncer: lock and unlock can land on different
+// server connections, leaving a lock nobody releases, and anchoring would
+// then stop for good while reporting "another replica is anchoring".
+const leaseName = "anchor"
 
 // Worker anchors the ledger in batches.
 //
@@ -84,20 +96,19 @@ func (w *Worker) Run(ctx context.Context) error {
 
 // Tick does at most one batch. It returns the number of entries anchored.
 func (w *Worker) Tick(ctx context.Context) (int, error) {
-	conn, err := w.pool.Acquire(ctx)
+	holder := uuid.New()
+	tag, err := w.pool.Exec(ctx, `
+		UPDATE ledger.worker_lease SET holder = $2, expires_at = now() + make_interval(secs => $3)
+		 WHERE name = $1 AND expires_at < now()`, leaseName, holder, leaseTTL.Seconds())
 	if err != nil {
 		return 0, err
 	}
-	defer conn.Release()
-	var got bool
-	if err := conn.QueryRow(ctx, `SELECT pg_try_advisory_lock($1)`, advisoryKey).Scan(&got); err != nil {
-		return 0, err
-	}
-	if !got {
+	if tag.RowsAffected() == 0 {
 		return 0, nil // another replica is anchoring
 	}
 	defer func() {
-		_, _ = conn.Exec(context.WithoutCancel(ctx), `SELECT pg_advisory_unlock($1)`, advisoryKey)
+		_, _ = w.pool.Exec(context.WithoutCancel(ctx), `
+			UPDATE ledger.worker_lease SET expires_at = '-infinity' WHERE name = $1 AND holder = $2`, leaseName, holder)
 	}()
 
 	a, err := w.inflightOrNext(ctx)
@@ -110,9 +121,15 @@ func (w *Worker) Tick(ctx context.Context) (int, error) {
 			a.id, truncate(err.Error(), 1000))
 		return 0, errors.Join(err, uerr)
 	}
+	// Encode explicitly: with default_query_exec_mode=exec (needed behind a
+	// transaction-mode pooler) pgx cannot infer jsonb from a Go map.
+	proof, err := json.Marshal(rec.Proof)
+	if err != nil {
+		return 0, err
+	}
 	_, err = w.pool.Exec(ctx, `UPDATE ledger.anchor SET status = 'confirmed', confirmed_at = now(), external_ref = $2,
-	                                  proof = $3, attempts = attempts + 1, last_error = NULL WHERE id = $1`,
-		a.id, rec.ExternalRef, rec.Proof)
+	                                  proof = $3::jsonb, attempts = attempts + 1, last_error = NULL WHERE id = $1`,
+		a.id, rec.ExternalRef, string(proof))
 	if err != nil {
 		return 0, err
 	}

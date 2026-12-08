@@ -59,7 +59,14 @@ func NewWithPool(cfg config.Config, log *slog.Logger, pool *pgxpool.Pool) (*App,
 	if cfg.BlobMasterKeyID == "dev-insecure" {
 		log.Warn("BLOB_MASTER_KEY not set: documents are encrypted with a publicly known development key")
 	}
-	blobs, err := blob.NewFSStore(cfg.BlobDir, cfg.BlobMasterKey, cfg.BlobMasterKeyID)
+	var blobs blob.Store
+	var err error
+	switch cfg.BlobBackend {
+	case "postgres":
+		blobs, err = blob.NewPGStore(pool, cfg.BlobMasterKey, cfg.BlobMasterKeyID)
+	default:
+		blobs, err = blob.NewFSStore(cfg.BlobDir, cfg.BlobMasterKey, cfg.BlobMasterKeyID)
+	}
 	if err != nil {
 		return nil, err
 	}

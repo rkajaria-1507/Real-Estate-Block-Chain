@@ -1,0 +1,6 @@
+# Only the Go module is needed to build cmd/api.
+docs/
+deploy/
+chaincode/
+api/
+*.md

@@ -18,6 +18,9 @@ func (a *App) Handler(api, web http.Handler) http.Handler {
 	r.Use(httpx.SecurityHeaders(a.Cfg.SecureCookies))
 	r.Get("/healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
 	r.Get("/readyz", a.ready)
+	if a.Cfg.CronSecret != "" {
+		r.Route("/internal/cron", a.cronRoutes)
+	}
 	r.Mount("/api/v1", api)
 	r.Mount("/", web)
 	return r

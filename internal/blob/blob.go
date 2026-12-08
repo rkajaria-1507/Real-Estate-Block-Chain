@@ -1,18 +1,13 @@
-// Package blob stores document bytes, encrypted, outside the database.
+// Package blob stores document bytes, encrypted, outside the business tables.
 //
-// The Store interface is what services use; FSStore is the local-disk
-// implementation used by the prototype and docker-compose. An S3/MinIO
-// implementation slots in behind the same interface (doc 01 s5).
+// The Store interface is what services use. FSStore is the local-disk
+// implementation used by docker-compose; PGStore keeps objects in Postgres for
+// hosts without durable disk (the Vercel demo). An S3/MinIO implementation
+// slots in behind the same interface (doc 01 s5).
 package blob
 
 import (
-	"bytes"
 	"context"
-	"crypto/aes"
-	"crypto/cipher"
-	"crypto/rand"
-	"crypto/sha256"
-	"encoding/binary"
 	"errors"
 	"fmt"
 	"io"
@@ -48,34 +43,24 @@ type Store interface {
 
 var keyPattern = regexp.MustCompile(`^[a-z]+/[0-9a-f-]{36}$`)
 
-// FSStore writes encrypted objects under a directory.
-//
-// Envelope encryption: every object gets a fresh 256-bit data key; the data
-// key is wrapped with the master key (from config, a KMS later). Both layers
-// are AES-256-GCM, and the object key is bound in as additional data so an
-// attacker with disk access cannot swap two files' contents unnoticed.
+// FSStore writes encrypted objects under a directory, using the shared
+// envelope format (see envelope.go).
 type FSStore struct {
-	dir    string
-	master cipher.AEAD
-	kid    string
+	dir string
+	env *envelope
 }
 
 // NewFSStore creates the directory if needed.
 func NewFSStore(dir string, masterKey []byte, kid string) (*FSStore, error) {
-	if len(masterKey) != 32 {
-		return nil, errors.New("blob: master key must be 32 bytes")
+	env, err := newEnvelope(masterKey, kid)
+	if err != nil {
+		return nil, err
 	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
 	}
-	aead, err := newGCM(masterKey)
-	if err != nil {
-		return nil, err
-	}
-	return &FSStore{dir: dir, master: aead, kid: kid}, nil
+	return &FSStore{dir: dir, env: env}, nil
 }
-
-var magic = []byte("REB1")
 
 // AllowedMediaTypes are the document types the portal accepts.
 var AllowedMediaTypes = map[string]bool{
@@ -99,49 +84,10 @@ func (s *FSStore) Put(ctx context.Context, key string, r io.Reader, maxBytes int
 	if err != nil {
 		return Stored{}, err
 	}
-	plain, err := io.ReadAll(io.LimitReader(r, maxBytes+1))
-	if err != nil {
-		return Stored{}, fmt.Errorf("blob: read upload: %w", err)
-	}
-	if int64(len(plain)) > maxBytes {
-		return Stored{}, apperr.TooLarge("file is larger than %d MB", maxBytes>>20)
-	}
-	if len(plain) == 0 {
-		return Stored{}, apperr.Invalid("file is empty")
-	}
-	media := sniff(plain)
-	if !AllowedMediaTypes[media] {
-		return Stored{}, apperr.Invalid("only PDF, JPEG and PNG files are accepted")
-	}
-	if err := ctx.Err(); err != nil {
-		return Stored{}, err
-	}
-
-	dataKey := make([]byte, 32)
-	if _, err := rand.Read(dataKey); err != nil {
-		return Stored{}, err
-	}
-	wrapped, err := seal(s.master, dataKey, []byte(key))
+	sealed, st, err := s.env.sealObject(ctx, key, r, maxBytes)
 	if err != nil {
 		return Stored{}, err
 	}
-	dk, err := newGCM(dataKey)
-	if err != nil {
-		return Stored{}, err
-	}
-	body, err := seal(dk, plain, []byte(key))
-	if err != nil {
-		return Stored{}, err
-	}
-
-	var buf bytes.Buffer
-	buf.Write(magic)
-	_ = binary.Write(&buf, binary.BigEndian, uint16(len(s.kid)))
-	buf.WriteString(s.kid)
-	_ = binary.Write(&buf, binary.BigEndian, uint16(len(wrapped)))
-	buf.Write(wrapped)
-	buf.Write(body)
-
 	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
 		return Stored{}, err
 	}
@@ -151,7 +97,7 @@ func (s *FSStore) Put(ctx context.Context, key string, r io.Reader, maxBytes int
 		return Stored{}, err
 	}
 	defer os.Remove(tmp.Name()) // no-op after a successful rename
-	if _, err := tmp.Write(buf.Bytes()); err != nil {
+	if _, err := tmp.Write(sealed); err != nil {
 		tmp.Close()
 		return Stored{}, err
 	}
@@ -165,7 +111,7 @@ func (s *FSStore) Put(ctx context.Context, key string, r io.Reader, maxBytes int
 	if err := os.Rename(tmp.Name(), p); err != nil {
 		return Stored{}, err
 	}
-	return Stored{Key: key, SHA256: sha256.Sum256(plain), Size: int64(len(plain)), EncryptionKID: s.kid, MediaType: media}, nil
+	return st, nil
 }
 
 // Get implements Store.
@@ -181,33 +127,7 @@ func (s *FSStore) Get(_ context.Context, key string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	rd := bytes.NewReader(raw)
-	hdr := make([]byte, len(magic))
-	if _, err := io.ReadFull(rd, hdr); err != nil || !bytes.Equal(hdr, magic) {
-		return nil, errors.New("blob: bad header")
-	}
-	kid, err := readLV(rd)
-	if err != nil {
-		return nil, err
-	}
-	if string(kid) != s.kid {
-		// key rotation would look the KEK up by id; one key for now
-		return nil, fmt.Errorf("blob: object encrypted with unknown key %q", kid)
-	}
-	wrapped, err := readLV(rd)
-	if err != nil {
-		return nil, err
-	}
-	dataKey, err := open(s.master, wrapped, []byte(key))
-	if err != nil {
-		return nil, fmt.Errorf("blob: unwrap data key: %w", err)
-	}
-	dk, err := newGCM(dataKey)
-	if err != nil {
-		return nil, err
-	}
-	rest, _ := io.ReadAll(rd)
-	return open(dk, rest, []byte(key))
+	return s.env.openObject(key, raw)
 }
 
 // Delete implements Store. Deleting a missing object is not an error.
@@ -248,39 +168,4 @@ func (s *FSStore) Walk(ctx context.Context, fn func(key string, modTime time.Tim
 		}
 		return fn(key, info.ModTime())
 	})
-}
-
-func readLV(r io.Reader) ([]byte, error) {
-	var n uint16
-	if err := binary.Read(r, binary.BigEndian, &n); err != nil {
-		return nil, errors.New("blob: truncated header")
-	}
-	b := make([]byte, n)
-	if _, err := io.ReadFull(r, b); err != nil {
-		return nil, errors.New("blob: truncated header")
-	}
-	return b, nil
-}
-
-func newGCM(key []byte) (cipher.AEAD, error) {
-	block, err := aes.NewCipher(key)
-	if err != nil {
-		return nil, err
-	}
-	return cipher.NewGCM(block)
-}
-
-func seal(a cipher.AEAD, plain, ad []byte) ([]byte, error) {
-	nonce := make([]byte, a.NonceSize())
-	if _, err := rand.Read(nonce); err != nil {
-		return nil, err
-	}
-	return a.Seal(nonce, nonce, plain, ad), nil
-}
-
-func open(a cipher.AEAD, sealed, ad []byte) ([]byte, error) {
-	if len(sealed) < a.NonceSize() {
-		return nil, errors.New("blob: ciphertext too short")
-	}
-	return a.Open(nil, sealed[:a.NonceSize()], sealed[a.NonceSize():], ad)
 }

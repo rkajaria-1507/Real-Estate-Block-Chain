@@ -29,6 +29,7 @@ type Config struct {
 	HTTPAddr         string
 	DatabaseURL      string
 	RunMigrations    bool
+	BlobBackend      string // "fs" | "postgres"
 	BlobDir          string
 	BlobMasterKey    []byte // 32 bytes, AES-256 key-encryption key
 	BlobMasterKeyID  string
@@ -51,6 +52,10 @@ type Config struct {
 	EmbeddedWorker   bool // run the anchor worker inside the api process (dev convenience)
 	Fabric           FabricConfig
 	TrustedProxyHops int
+
+	// CronSecret guards the scheduled-job endpoints (/internal/cron/*). Empty
+	// disables them. Vercel Cron sends it as "Authorization: Bearer <secret>".
+	CronSecret string
 }
 
 // FabricConfig holds the Fabric Gateway connection settings.
@@ -72,9 +77,10 @@ func Load() (Config, error) {
 	var errs []error
 	c := Config{
 		Env:              str("APP_ENV", "development"),
-		HTTPAddr:         str("HTTP_ADDR", ":8080"),
+		HTTPAddr:         str("HTTP_ADDR", defaultAddr()),
 		DatabaseURL:      str("DATABASE_URL", ""),
 		RunMigrations:    boolean("RUN_MIGRATIONS", true, &errs),
+		BlobBackend:      str("BLOB_BACKEND", "fs"),
 		BlobDir:          str("BLOB_DIR", "./var/blobs"),
 		BlobMasterKeyID:  str("BLOB_MASTER_KEY_ID", "local-1"),
 		SessionTTL:       duration("SESSION_TTL", 12*time.Hour, &errs),
@@ -91,6 +97,7 @@ func Load() (Config, error) {
 		AnchorMaxWait:    duration("ANCHOR_MAX_WAIT", 60*time.Second, &errs),
 		EmbeddedWorker:   boolean("EMBEDDED_WORKER", false, &errs),
 		TrustedProxyHops: integer("TRUSTED_PROXY_HOPS", 0, &errs),
+		CronSecret:       str("CRON_SECRET", ""),
 		Fabric: FabricConfig{
 			PeerEndpoint: str("FABRIC_PEER_ENDPOINT", "localhost:7051"),
 			GatewayPeer:  str("FABRIC_GATEWAY_PEER", "peer0.org1.example.com"),
@@ -112,6 +119,14 @@ func Load() (Config, error) {
 	case SharingOff, SharingCatalog:
 	default:
 		errs = append(errs, fmt.Errorf("DOCUMENT_SHARING must be off or catalog, got %q", c.DocumentSharing))
+	}
+	switch c.BlobBackend {
+	case "fs", "postgres":
+	default:
+		errs = append(errs, fmt.Errorf("BLOB_BACKEND must be fs or postgres, got %q", c.BlobBackend))
+	}
+	if c.CronSecret != "" && len(c.CronSecret) < 32 {
+		errs = append(errs, errors.New("CRON_SECRET must be at least 32 characters"))
 	}
 	switch c.AnchorBackend {
 	case "none", "simulated", "fabric":
@@ -143,6 +158,15 @@ func Load() (Config, error) {
 		c.BlobMasterKeyID = "dev-insecure"
 	}
 	return c, errors.Join(errs...)
+}
+
+// defaultAddr honours PORT, which platforms such as Vercel and Cloud Run set
+// for the process to listen on; HTTP_ADDR still wins when given.
+func defaultAddr() string {
+	if p := os.Getenv("PORT"); p != "" {
+		return ":" + p
+	}
+	return ":8080"
 }
 
 // IsProduction reports whether the service runs in production mode.
