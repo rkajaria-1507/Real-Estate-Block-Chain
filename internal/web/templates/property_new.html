@@ -1,0 +1,37 @@
+{{define "content"}}
+<section class="narrow">
+  <h1>Add a property</h1>
+  <p class="muted">Adding a property puts it on your list. It is not a claim of ownership and is not checked against any record.</p>
+  <form method="post" action="/app/properties" class="stack">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <fieldset class="choice">
+      <legend>Type</legend>
+      <label><input type="radio" name="kind" value="flat" {{if eq .Data.In.Kind "flat"}}checked{{end}}> Flat</label>
+      <label><input type="radio" name="kind" value="independent_house" {{if eq .Data.In.Kind "independent_house"}}checked{{end}}> Independent house</label>
+      <label><input type="radio" name="kind" value="plot" {{if eq .Data.In.Kind "plot"}}checked{{end}}> Plot of land</label>
+    </fieldset>
+    <label>Name for this property <input name="label" value="{{.Data.In.Label}}" required maxlength="200" placeholder="e.g. Flat 4B, Tower 2"></label>
+    <label>Address <input name="address" value="{{.Data.In.Address}}" maxlength="500"></label>
+    <label>Ward or mouza
+      <select name="localityId" required>
+        <option value="">Choose…</option>
+        {{$sel := .Data.In.LocalityID.String}}
+        {{range .Data.Localities}}<option value="{{.ID}}" {{if eq .ID.String $sel}}selected{{end}}>{{.Label}} ({{.Level}})</option>{{end}}
+      </select>
+    </label>
+    <fieldset>
+      <legend>An identifier, if you have one <small>(helps us match records)</small></legend>
+      <div class="row">
+        <select name="identifierScheme">
+          <option value="">None</option>
+          {{$cur := .Data.In.IdentifierCode}}
+          {{range .Data.Schemes}}<option value="{{.Code}}" {{if eq .Code $cur}}selected{{end}}>{{.Label}}{{if eq .SubjectKind "land_parcel"}} (plots){{end}}</option>{{end}}
+        </select>
+        <input name="identifierValue" value="{{.Data.In.IdentifierValue}}" placeholder="e.g. 1021" maxlength="100">
+      </div>
+      <p class="muted small">Bengali numerals are accepted and stored alongside the normalised form.</p>
+    </fieldset>
+    <button class="btn">Add property</button>
+  </form>
+</section>
+{{end}}

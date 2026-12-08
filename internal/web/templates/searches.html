@@ -1,0 +1,23 @@
+{{define "content"}}
+<div class="page-head">
+  <div><h1>Search requests</h1><p class="muted">Ask us to find records you do not have. We use lawful routes only.</p></div>
+  <div class="actions"><a class="btn" href="/app/searches/new">New request</a></div>
+</div>
+{{if .Data}}
+<table class="list">
+  <thead><tr><th>Property or description</th><th>Priority</th><th>Status</th><th>Due</th><th>Documents</th><th></th></tr></thead>
+  <tbody>
+  {{range .Data}}
+  <tr>
+    <td>{{if .PropertyLabel}}<a href="/app/properties/{{.PropertyUnitID}}">{{.PropertyLabel}}</a>{{else}}{{.AddressText}} {{.LandDetails}}{{end}}</td>
+    <td>{{label .Priority}}</td>
+    <td><span class="status s-{{.Status}}">{{label .Status}}</span>{{if .OutcomeNote}}<br><small class="muted">{{.OutcomeNote}}</small>{{end}}</td>
+    <td>{{date .DueAt}}</td>
+    <td>{{.Documents}}</td>
+    <td>{{if eq .Status "open"}}<form method="post" action="/app/searches/{{.ID}}/cancel"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="link">Cancel</button></form>{{end}}</td>
+  </tr>
+  {{end}}
+  </tbody>
+</table>
+{{else}}<div class="empty"><p>No requests yet.</p></div>{{end}}
+{{end}}

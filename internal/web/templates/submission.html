@@ -1,0 +1,90 @@
+{{define "content"}}
+{{$s := .Data.Sub}}
+<p class="crumbs">{{if .Data.IsStaff}}<a href="/staff/review">Review queue</a>{{else}}<a href="/app/submissions">My uploads</a>{{end}} /</p>
+<div class="page-head">
+  <div>
+    <h1>Upload for {{$s.PropertyLabel}}</h1>
+    <p><span class="status s-{{$s.Status}}">{{label $s.Status}}</span>
+      {{if $s.DueAt}} · review due {{date $s.DueAt}}{{if overdue $s.DueAt $s.Status}} <span class="badge red">overdue</span>{{end}}{{end}}</p>
+    {{if .Data.IsStaff}}<p class="muted">From {{$s.Organisation}}</p>{{end}}
+  </div>
+</div>
+
+{{if $s.CustomerNote}}<div class="panel"><h3>Customer's note</h3><p>{{$s.CustomerNote}}</p></div>{{end}}
+{{if $s.DecisionReason}}<div class="panel {{if eq $s.Status "needs_info"}}warn{{end}}"><h3>{{if eq $s.Status "needs_info"}}Our team asks{{else}}Reviewer's note{{end}}</h3><p>{{$s.DecisionReason}}</p></div>{{end}}
+
+<section class="panel">
+  <h3>Files</h3>
+  {{if $s.Files}}
+  <table class="list">
+    <thead><tr><th>File</th><th>Type</th><th>Size</th><th>SHA-256</th><th></th></tr></thead>
+    <tbody>
+    {{range $s.Files}}
+    <tr>
+      <td><a href="/app/submissions/{{$s.ID}}/files/{{.ID}}" target="_blank" rel="noopener">{{.Filename}}</a></td>
+      <td>{{.MediaType}}</td><td>{{size .SizeBytes}}</td><td><code title="{{.SHA256}}">{{short .SHA256}}</code></td>
+      <td>{{if .SnapshotID}}<a href="/app/documents/{{.SnapshotID}}">Document</a>{{end}}</td>
+    </tr>
+    {{end}}
+    </tbody>
+  </table>
+  {{else}}<p class="muted">No files yet.</p>{{end}}
+
+  {{if .Data.CanEdit}}
+  <form method="post" action="/app/submissions/{{$s.ID}}/files" enctype="multipart/form-data" class="row upload">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <input type="file" name="file" required accept="application/pdf,image/jpeg,image/png">
+    <button class="btn ghost small">Attach file</button>
+  </form>
+  <p class="muted small">PDF, JPEG or PNG, up to 20 MB each.</p>
+  {{end}}
+</section>
+
+{{if .Data.CanEdit}}
+<section class="panel">
+  <form method="post" action="/app/submissions/{{$s.ID}}/submit" class="stack">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    {{if eq $s.Status "needs_info"}}<label>Your answer <textarea name="note" maxlength="2000" rows="3"></textarea></label>{{end}}
+    <button class="btn">Send for review</button>
+  </form>
+</section>
+{{end}}
+{{if and .Data.Mine (or (eq $s.Status "draft") (eq $s.Status "submitted") (eq $s.Status "needs_info"))}}
+<form method="post" action="/app/submissions/{{$s.ID}}/withdraw"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="link danger">Withdraw this upload</button></form>
+{{end}}
+
+{{if .Data.IsStaff}}
+<section class="panel staff">
+  <h3>Review</h3>
+  {{if eq $s.Status "submitted"}}
+    <form method="post" action="/staff/review/{{$s.ID}}/claim"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="btn">Claim for review</button></form>
+  {{else if eq $s.Status "in_review"}}
+    {{if or (eq (print $s.ReviewerID) (print .P.ActorID)) (eq (print .P.Role) "platform_admin")}}
+    <form method="post" action="/staff/review/{{$s.ID}}/decision" class="stack">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      <p class="muted small">Accepting stores each file as an immutable document, private to {{$s.Organisation}}, and fingerprints it on the ledger.
+      It does not mean we agree with what the document says.</p>
+      {{range $s.Files}}
+      <fieldset>
+        <legend>{{.Filename}}</legend>
+        <input type="hidden" name="fileId" value="{{.ID}}">
+        <label>Title <input name="title_{{.ID}}" maxlength="200" placeholder="e.g. Customer copy of sale deed"></label>
+        <div class="row">
+          <label>Record reference <input name="ref_{{.ID}}" maxlength="200"></label>
+          <label>Record is as of <input type="date" name="asOf_{{.ID}}" max="{{today}}"></label>
+        </div>
+      </fieldset>
+      {{end}}
+      <label>Note to the customer <small>(required to reject or ask for more)</small><textarea name="reason" maxlength="2000" rows="2"></textarea></label>
+      <div class="row">
+        <button class="btn" name="outcome" value="accept">Accept</button>
+        <button class="btn ghost" name="outcome" value="needs_info">Ask for more information</button>
+        <button class="btn ghost danger" name="outcome" value="reject">Do not accept</button>
+      </div>
+    </form>
+    <form method="post" action="/staff/review/{{$s.ID}}/release"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="link">Release back to the queue</button></form>
+    {{else}}<p class="muted">Another reviewer has claimed this.</p>{{end}}
+  {{else}}<p class="muted">Nothing to do in this state.</p>{{end}}
+</section>
+{{end}}
+{{end}}
