@@ -23,7 +23,7 @@ fictional seed data, simulated anchoring, documents stored in Postgres.
 | `BLOB_BACKEND` | `postgres` |
 | `BLOB_MASTER_KEY`, `BLOB_MASTER_KEY_ID` | 32 random bytes, base64; an id such as `demo-1` |
 | `ANCHOR_BACKEND` | `simulated` |
-| `ANCHOR_MAX_WAIT` | `0s` (each cron run anchors everything pending) |
+| `ANCHOR_MAX_WAIT` | `1s` (each cron run anchors everything pending) |
 | `SECURE_COOKIES` | `true` |
 | `TRUSTED_PROXY_HOPS` | `1` (Vercel's edge sets `X-Forwarded-For`) |
 | `CRON_SECRET` | 32+ random characters. Vercel Cron sends it as a bearer token; without it the cron routes do not exist. |
