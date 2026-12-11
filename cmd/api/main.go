@@ -17,7 +17,9 @@ import (
 	"github.com/rkajaria-1507/real-estate-block-chain/internal/app"
 	"github.com/rkajaria-1507/real-estate-block-chain/internal/httpapi"
 	"github.com/rkajaria-1507/real-estate-block-chain/internal/platform/config"
+	"github.com/rkajaria-1507/real-estate-block-chain/internal/platform/db"
 	"github.com/rkajaria-1507/real-estate-block-chain/internal/platform/logging"
+	"github.com/rkajaria-1507/real-estate-block-chain/internal/seed"
 	"github.com/rkajaria-1507/real-estate-block-chain/internal/web"
 )
 
@@ -38,6 +40,25 @@ func main() {
 	}
 	defer a.Close()
 
+	if cfg.DemoAutoSeed {
+		// seed.Run is a no-op once the demo organisation exists, and the
+		// unique platform organisation stops two cold starts both seeding.
+		password := os.Getenv("SEED_PASSWORD")
+		if password == "" {
+			password = "demo-password-2026"
+		}
+		done, err := seed.Run(ctx, a, password)
+		switch {
+		case db.PgCode(err) == db.CodeUniqueViolation:
+			log.Info("demo seed: another instance seeded concurrently") // its base transaction won
+		case err != nil:
+			log.Error("demo seed failed", "err", err)
+			os.Exit(1)
+		default:
+			log.Info("demo seed", "seeded", done)
+		}
+	}
+
 	pages, err := web.New(a)
 	if err != nil {
 		log.Error("templates", "err", err)
@@ -45,7 +66,7 @@ func main() {
 	}
 	srv := &http.Server{
 		Addr:              cfg.HTTPAddr,
-		Handler:           withDemoSeed(a, a.Handler(httpapi.New(a).Routes(), pages.Routes())),
+		Handler:           a.Handler(httpapi.New(a).Routes(), pages.Routes()),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       2 * time.Minute, // uploads
 		WriteTimeout:      2 * time.Minute,

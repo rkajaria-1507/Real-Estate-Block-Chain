@@ -19,7 +19,11 @@ fictional seed data, simulated anchoring, documents stored in Postgres.
 |---|---|
 | `DATABASE_URL` | `postgres://registry_svc.<project-ref>:<password>@<pooler-host>:6543/postgres?sslmode=require&default_query_exec_mode=exec&pool_max_conns=4` |
 | `APP_ENV` | `demo` (`production` refuses `ANCHOR_BACKEND=simulated` by design) |
-| `RUN_MIGRATIONS` | `false`: the service role cannot alter schema; migrate as the owner |
+| `MIGRATION_DATABASE_URL` | `postgres://postgres.<project-ref>@<pooler-host>:5432/postgres?sslmode=require` (session mode: goose holds an advisory lock for the run) |
+| `MIGRATION_DATABASE_PASSWORD` | the Supabase database password, kept out of the URL so it needs no percent-encoding |
+| `MIGRATION_BASELINE` | `2` only if 00001 and 00002 were applied outside goose (as on the first demo project); otherwise leave unset |
+| `PROVISION_APP_ROLE` | `true`: create or re-password the `DATABASE_URL` role as a member of `registry_app` |
+| `DEMO_AUTO_SEED` | `true`: load the fictional demo data on start-up if the database is empty (refused in production) |
 | `BLOB_BACKEND` | `postgres` |
 | `BLOB_MASTER_KEY`, `BLOB_MASTER_KEY_ID` | 32 random bytes, base64; an id such as `demo-1` |
 | `ANCHOR_BACKEND` | `simulated` |
@@ -40,26 +44,25 @@ Why these settings:
 * **`registry_svc`** is a login role in `registry_app` (migration 00008): it
   cannot alter schema or write the ledger except through `ledger.append()`.
 
-## Database roles
+## Start-up sequence
 
-Migrations run as `postgres` (Supabase MCP `apply_migration`, or goose with
-the owner URL). Then, once:
+Each cold start, in order:
 
-```sql
-CREATE ROLE registry_svc LOGIN PASSWORD '<random>' IN ROLE registry_app;
-```
+1. Opens a short-lived pool on `MIGRATION_DATABASE_URL` (the owner role),
+   applies `MIGRATION_BASELINE` if goose has no history yet, runs goose, and
+   creates or re-passwords the serving role from `DATABASE_URL`. That pool is
+   then closed: the serving process never keeps owner credentials open.
+2. Opens the serving pool on `DATABASE_URL` (least privilege).
+3. With `DEMO_AUTO_SEED=true`, seeds through the serving role, so documents
+   are encrypted with the deployed `BLOB_MASTER_KEY`. It is a no-op once
+   seeded; a concurrent cold start that loses the race logs and carries on.
 
-## Seeding
+Multi-host URLs (`host1:6543,host2:6543`) are accepted: pgx tries each host in
+turn, which covers Supabase's `aws-0`/`aws-1` pooler prefixes.
 
-`cmd/seed` cannot run on Vercel, so the API can seed itself once:
-
-1. Set `DEMO_SEED_ENDPOINT=true` (refused when `APP_ENV=production`) and redeploy.
-2. `curl -X POST -H "Authorization: Bearer $CRON_SECRET" https://<host>/internal/seed-demo`
-   returns `{"seeded":true}`; a second call returns `false`.
-3. Remove `DEMO_SEED_ENDPOINT` and redeploy.
-
-Seeding through the service encrypts documents with the deployed
-`BLOB_MASTER_KEY` and writes as the least-privilege role.
+For a real deployment, run migrations from CI with the owner URL instead,
+and leave `MIGRATION_DATABASE_URL` unset on the service, so a compromised
+function holds no DDL rights. Cold starts also get cheaper.
 
 ## Known limits of the demo
 

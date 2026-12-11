@@ -37,11 +37,18 @@ type App struct {
 
 // New opens the database (migrating if configured) and builds services.
 func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error) {
+	// With a separate migration URL, migrate first: the serving role may not
+	// exist, or may lack grants, until the migrations have run.
+	if cfg.RunMigrations && cfg.MigrationDatabaseURL != "" {
+		if err := migrateWith(ctx, cfg, log); err != nil {
+			return nil, err
+		}
+	}
 	pool, err := db.Open(ctx, cfg.DatabaseURL)
 	if err != nil {
 		return nil, err
 	}
-	if cfg.RunMigrations {
+	if cfg.RunMigrations && cfg.MigrationDatabaseURL == "" {
 		if err := db.Migrate(ctx, pool); err != nil {
 			pool.Close()
 			return nil, err
@@ -52,6 +59,31 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 		pool.Close()
 	}
 	return a, err
+}
+
+// migrateWith applies migrations over a short-lived pool on the migration URL
+// and closes it, so privileged credentials are never held by the serving
+// pool. It also baselines and provisions the serving role when configured.
+func migrateWith(ctx context.Context, cfg config.Config, log *slog.Logger) error {
+	mpool, err := db.Open(ctx, cfg.MigrationDatabaseURL)
+	if err != nil {
+		return fmt.Errorf("migration database: %w", err)
+	}
+	defer mpool.Close()
+	if err := db.Baseline(ctx, mpool, int64(cfg.MigrationBaseline)); err != nil {
+		return fmt.Errorf("baseline: %w", err)
+	}
+	if err := db.Migrate(ctx, mpool); err != nil {
+		return err
+	}
+	if cfg.ProvisionAppRole {
+		role, err := db.ProvisionLoginRole(ctx, mpool, cfg.DatabaseURL, "registry_app")
+		if err != nil {
+			return fmt.Errorf("provision serving role: %w", err)
+		}
+		log.Info("serving role provisioned", "role", role)
+	}
+	return nil
 }
 
 // NewWithPool builds services on an existing pool (tests).

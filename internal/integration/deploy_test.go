@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -125,5 +126,63 @@ func TestCronEndpointsNeedTheSecret(t *testing.T) {
 	}
 	if rec := call("Bearer " + cfg.CronSecret); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"backend":"simulated"`) {
 		t.Fatalf("right secret: %d %s", rec.Code, rec.Body)
+	}
+}
+
+func TestBaselineNoOpOnceVersionedAndProvisionLoginRole(t *testing.T) {
+	a := testutil.NewApp(t, testutil.Config(t))
+	ctx := context.Background()
+
+	var before int
+	if err := a.Pool.QueryRow(ctx, `SELECT count(*) FROM goose_db_version`).Scan(&before); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Baseline(ctx, a.Pool, 2); err != nil {
+		t.Fatal(err)
+	}
+	var after int
+	if err := a.Pool.QueryRow(ctx, `SELECT count(*) FROM goose_db_version`).Scan(&after); err != nil {
+		t.Fatal(err)
+	}
+	if after != before {
+		t.Fatalf("baseline must not touch a versioned database: %d -> %d rows", before, after)
+	}
+	if err := db.Baseline(ctx, a.Pool, 9999); err == nil {
+		t.Fatal("a baseline past the newest migration must be refused")
+	}
+
+	role := "t_svc_" + strings.ReplaceAll(ids.New().String(), "-", "")[:12]
+	t.Cleanup(func() {
+		_, _ = a.Pool.Exec(context.Background(), `SELECT 1`) // keep pool alive for the drop below
+		_, _ = a.Pool.Exec(context.Background(), `DROP ROLE IF EXISTS `+pgx.Identifier{role}.Sanitize())
+	})
+	u, err := url.Parse(a.Cfg.DatabaseURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A Supavisor-style "role.ref" user and a password that needs quoting.
+	for _, pw := range []string{`o'ne"pw`, "two-pw"} {
+		u.User = url.UserPassword(role+".projref", pw)
+		got, err := db.ProvisionLoginRole(ctx, a.Pool, u.String(), "registry_app")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got != role {
+			t.Fatalf("role = %q, want %q", got, role)
+		}
+		login := *u
+		login.User = url.UserPassword(role, pw)
+		conn, err := pgx.Connect(ctx, login.String())
+		if err != nil {
+			t.Fatalf("login with provisioned password: %v", err)
+		}
+		var n int
+		if err := conn.QueryRow(ctx, `SELECT count(*) FROM registry.organisation`).Scan(&n); err != nil {
+			t.Fatalf("serving role must read registry tables: %v", err)
+		}
+		if _, err := conn.Exec(ctx, `CREATE TABLE registry.nope (x int)`); err == nil {
+			t.Fatal("serving role must not run DDL")
+		}
+		conn.Close(ctx)
 	}
 }
