@@ -49,6 +49,18 @@ the owner URL). Then, once:
 CREATE ROLE registry_svc LOGIN PASSWORD '<random>' IN ROLE registry_app;
 ```
 
+## Seeding
+
+`cmd/seed` cannot run on Vercel, so the API can seed itself once:
+
+1. Set `DEMO_SEED_ENDPOINT=true` (refused when `APP_ENV=production`) and redeploy.
+2. `curl -X POST -H "Authorization: Bearer $CRON_SECRET" https://<host>/internal/seed-demo`
+   returns `{"seeded":true}`; a second call returns `false`.
+3. Remove `DEMO_SEED_ENDPOINT` and redeploy.
+
+Seeding through the service encrypts documents with the deployed
+`BLOB_MASTER_KEY` and writes as the least-privilege role.
+
 ## Known limits of the demo
 
 * Vercel caps request bodies at 4.5 MB, so uploads above that fail even though

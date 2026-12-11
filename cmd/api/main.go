@@ -45,7 +45,7 @@ func main() {
 	}
 	srv := &http.Server{
 		Addr:              cfg.HTTPAddr,
-		Handler:           a.Handler(httpapi.New(a).Routes(), pages.Routes()),
+		Handler:           withDemoSeed(a, a.Handler(httpapi.New(a).Routes(), pages.Routes())),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       2 * time.Minute, // uploads
 		WriteTimeout:      2 * time.Minute,
