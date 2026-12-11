@@ -28,7 +28,8 @@ import (
 // Config returns a test configuration; adjust fields before calling NewApp.
 func Config(t *testing.T) config.Config {
 	return config.Config{
-		Env: "test", RunMigrations: true, BlobDir: t.TempDir(),
+		// TEST_BLOB_BACKEND=postgres runs the whole suite on PGStore.
+		Env: "test", RunMigrations: true, BlobBackend: os.Getenv("TEST_BLOB_BACKEND"), BlobDir: t.TempDir(),
 		BlobMasterKey: []byte("0123456789abcdef0123456789abcdef"), BlobMasterKeyID: "test-1",
 		SessionTTL: time.Hour, MaxUploadBytes: 5 << 20, ReviewSLA: 7 * 24 * time.Hour,
 		SearchSLA: 14 * 24 * time.Hour, SearchExpressSLA: 3 * 24 * time.Hour,

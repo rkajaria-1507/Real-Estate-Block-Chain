@@ -8,6 +8,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -25,10 +26,25 @@ const (
 
 // Config is the full service configuration.
 type Config struct {
-	Env              string // "development" | "production"
-	HTTPAddr         string
-	DatabaseURL      string
-	RunMigrations    bool
+	Env           string // "development" | "production"
+	HTTPAddr      string
+	DatabaseURL   string
+	RunMigrations bool
+	// MigrationDatabaseURL, if set, is used only to apply migrations at
+	// start-up, so the serving pool (DATABASE_URL) can stay least-privilege.
+	// Point it at a session-mode connection: goose holds an advisory lock for
+	// the whole run, which a transaction pooler cannot keep.
+	MigrationDatabaseURL string
+	// MigrationBaseline marks migrations 0..N as applied before goose runs,
+	// for a database where they were applied outside goose. 0 = off.
+	MigrationBaseline int
+	// ProvisionAppRole creates (or re-passwords) the DATABASE_URL login role
+	// over the migration connection, as a member of registry_app.
+	ProvisionAppRole bool
+	// DemoAutoSeed loads the fictional demo data at start-up when the
+	// database is empty. Refused in production.
+	DemoAutoSeed     bool
+	BlobBackend      string // "fs" | "postgres"
 	BlobDir          string
 	BlobMasterKey    []byte // 32 bytes, AES-256 key-encryption key
 	BlobMasterKeyID  string
@@ -51,6 +67,10 @@ type Config struct {
 	EmbeddedWorker   bool // run the anchor worker inside the api process (dev convenience)
 	Fabric           FabricConfig
 	TrustedProxyHops int
+
+	// CronSecret guards the scheduled-job endpoints (/internal/cron/*). Empty
+	// disables them. Vercel Cron sends it as "Authorization: Bearer <secret>".
+	CronSecret string
 }
 
 // FabricConfig holds the Fabric Gateway connection settings.
@@ -71,26 +91,32 @@ type FabricConfig struct {
 func Load() (Config, error) {
 	var errs []error
 	c := Config{
-		Env:              str("APP_ENV", "development"),
-		HTTPAddr:         str("HTTP_ADDR", ":8080"),
-		DatabaseURL:      str("DATABASE_URL", ""),
-		RunMigrations:    boolean("RUN_MIGRATIONS", true, &errs),
-		BlobDir:          str("BLOB_DIR", "./var/blobs"),
-		BlobMasterKeyID:  str("BLOB_MASTER_KEY_ID", "local-1"),
-		SessionTTL:       duration("SESSION_TTL", 12*time.Hour, &errs),
-		MaxUploadBytes:   int64(integer("MAX_UPLOAD_BYTES", 20<<20, &errs)),
-		ReviewSLA:        duration("REVIEW_SLA", 7*24*time.Hour, &errs),
-		SearchSLA:        duration("SEARCH_SLA", 14*24*time.Hour, &errs),
-		SearchExpressSLA: duration("SEARCH_EXPRESS_SLA", 3*24*time.Hour, &errs),
-		DocumentSharing:  SharingMode(str("DOCUMENT_SHARING", string(SharingOff))),
-		CatalogOrgKinds:  list("CATALOG_ORG_KINDS", []string{"law_firm", "lender"}),
-		BillingPolicy:    str("BILLING_POLICY", "free"),
-		AnchorBackend:    str("ANCHOR_BACKEND", "simulated"),
-		AnchorInterval:   duration("ANCHOR_INTERVAL", 10*time.Second, &errs),
-		AnchorBatchMax:   integer("ANCHOR_BATCH_MAX", 500, &errs),
-		AnchorMaxWait:    duration("ANCHOR_MAX_WAIT", 60*time.Second, &errs),
-		EmbeddedWorker:   boolean("EMBEDDED_WORKER", false, &errs),
-		TrustedProxyHops: integer("TRUSTED_PROXY_HOPS", 0, &errs),
+		Env:                  str("APP_ENV", "development"),
+		HTTPAddr:             str("HTTP_ADDR", defaultAddr()),
+		DatabaseURL:          str("DATABASE_URL", ""),
+		RunMigrations:        boolean("RUN_MIGRATIONS", true, &errs),
+		MigrationDatabaseURL: str("MIGRATION_DATABASE_URL", ""),
+		MigrationBaseline:    integer("MIGRATION_BASELINE", 0, &errs),
+		ProvisionAppRole:     boolean("PROVISION_APP_ROLE", false, &errs),
+		DemoAutoSeed:         boolean("DEMO_AUTO_SEED", false, &errs),
+		BlobBackend:          str("BLOB_BACKEND", "fs"),
+		BlobDir:              str("BLOB_DIR", "./var/blobs"),
+		BlobMasterKeyID:      str("BLOB_MASTER_KEY_ID", "local-1"),
+		SessionTTL:           duration("SESSION_TTL", 12*time.Hour, &errs),
+		MaxUploadBytes:       int64(integer("MAX_UPLOAD_BYTES", 20<<20, &errs)),
+		ReviewSLA:            duration("REVIEW_SLA", 7*24*time.Hour, &errs),
+		SearchSLA:            duration("SEARCH_SLA", 14*24*time.Hour, &errs),
+		SearchExpressSLA:     duration("SEARCH_EXPRESS_SLA", 3*24*time.Hour, &errs),
+		DocumentSharing:      SharingMode(str("DOCUMENT_SHARING", string(SharingOff))),
+		CatalogOrgKinds:      list("CATALOG_ORG_KINDS", []string{"law_firm", "lender"}),
+		BillingPolicy:        str("BILLING_POLICY", "free"),
+		AnchorBackend:        str("ANCHOR_BACKEND", "simulated"),
+		AnchorInterval:       duration("ANCHOR_INTERVAL", 10*time.Second, &errs),
+		AnchorBatchMax:       integer("ANCHOR_BATCH_MAX", 500, &errs),
+		AnchorMaxWait:        duration("ANCHOR_MAX_WAIT", 60*time.Second, &errs),
+		EmbeddedWorker:       boolean("EMBEDDED_WORKER", false, &errs),
+		TrustedProxyHops:     integer("TRUSTED_PROXY_HOPS", 0, &errs),
+		CronSecret:           str("CRON_SECRET", ""),
 		Fabric: FabricConfig{
 			PeerEndpoint: str("FABRIC_PEER_ENDPOINT", "localhost:7051"),
 			GatewayPeer:  str("FABRIC_GATEWAY_PEER", "peer0.org1.example.com"),
@@ -108,10 +134,38 @@ func Load() (Config, error) {
 	if c.DatabaseURL == "" {
 		errs = append(errs, errors.New("DATABASE_URL is required"))
 	}
+	// MIGRATION_DATABASE_PASSWORD keeps a hand-typed password out of the URL,
+	// so it needs no percent-encoding.
+	if pw := os.Getenv("MIGRATION_DATABASE_PASSWORD"); pw != "" && c.MigrationDatabaseURL != "" {
+		u, err := url.Parse(c.MigrationDatabaseURL)
+		if err != nil || u.User == nil {
+			errs = append(errs, errors.New("MIGRATION_DATABASE_URL must be a URL with a user when MIGRATION_DATABASE_PASSWORD is set"))
+		} else {
+			u.User = url.UserPassword(u.User.Username(), pw)
+			c.MigrationDatabaseURL = u.String()
+		}
+	}
+	if c.MigrationDatabaseURL == "" && (c.MigrationBaseline != 0 || c.ProvisionAppRole) {
+		errs = append(errs, errors.New("MIGRATION_BASELINE and PROVISION_APP_ROLE need MIGRATION_DATABASE_URL"))
+	}
+	if c.MigrationBaseline < 0 {
+		errs = append(errs, errors.New("MIGRATION_BASELINE must not be negative"))
+	}
+	if c.Env == "production" && c.DemoAutoSeed {
+		errs = append(errs, errors.New("DEMO_AUTO_SEED is not allowed in production"))
+	}
 	switch c.DocumentSharing {
 	case SharingOff, SharingCatalog:
 	default:
 		errs = append(errs, fmt.Errorf("DOCUMENT_SHARING must be off or catalog, got %q", c.DocumentSharing))
+	}
+	switch c.BlobBackend {
+	case "fs", "postgres":
+	default:
+		errs = append(errs, fmt.Errorf("BLOB_BACKEND must be fs or postgres, got %q", c.BlobBackend))
+	}
+	if c.CronSecret != "" && len(c.CronSecret) < 32 {
+		errs = append(errs, errors.New("CRON_SECRET must be at least 32 characters"))
 	}
 	switch c.AnchorBackend {
 	case "none", "simulated", "fabric":
@@ -143,6 +197,15 @@ func Load() (Config, error) {
 		c.BlobMasterKeyID = "dev-insecure"
 	}
 	return c, errors.Join(errs...)
+}
+
+// defaultAddr honours PORT, which platforms such as Vercel and Cloud Run set
+// for the process to listen on; HTTP_ADDR still wins when given.
+func defaultAddr() string {
+	if p := os.Getenv("PORT"); p != "" {
+		return ":" + p
+	}
+	return ":8080"
 }
 
 // IsProduction reports whether the service runs in production mode.

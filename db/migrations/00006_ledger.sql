@@ -44,15 +44,17 @@ CREATE OR REPLACE FUNCTION ledger.compute_hash(
     p_prev bytea, p_seq bigint, p_at timestamptz, p_entity_type text,
     p_entity_id uuid, p_event text, p_payload bytea) RETURNS bytea
 LANGUAGE sql IMMUTABLE STRICT AS $$
-    SELECT public.digest(
+    -- pg_catalog.sha256 (PG 11+), not pgcrypto's digest(): managed hosts such
+    -- as Supabase install pgcrypto in their own schema, so public.digest would
+    -- not exist there.
+    SELECT pg_catalog.sha256(
           p_prev
        || int8send(p_seq)
        || int8send((extract(epoch FROM p_at) * 1000000)::bigint)
        || int2send(octet_length(convert_to(p_entity_type, 'UTF8'))::smallint) || convert_to(p_entity_type, 'UTF8')
        || uuid_send(p_entity_id)
        || int2send(octet_length(convert_to(p_event, 'UTF8'))::smallint) || convert_to(p_event, 'UTF8')
-       || p_payload,
-       'sha256')
+       || p_payload)
 $$;
 -- +goose StatementEnd
 
