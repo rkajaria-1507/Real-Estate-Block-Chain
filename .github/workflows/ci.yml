@@ -1,0 +1,265 @@
+# CI: build, lint and test every part of the repository that exists.
+#
+# Jobs detect the stack from the files present (go.mod, chaincode, web/package.json,
+# Dockerfile), so this workflow is correct before and after the platform rewrite
+# lands and never needs editing just because a directory appears.
+#
+# The ruleset on main requires ONE check from this file: "ci-ok". It aggregates
+# every job below, so adding or renaming a job never means editing the ruleset.
+# A job that is skipped because its part of the stack does not exist counts as a
+# pass; a job that fails or is cancelled fails ci-ok.
+#
+# Deploys are not done here. Vercel's Git integration builds a preview for every
+# PR and production for every push to main (see docs/ci-cd.md). That keeps this
+# workflow host-agnostic for the later move to Cloudflare or AWS.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  merge_group:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  # One run per PR (newer pushes cancel older ones); every push to main runs.
+  group: ci-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  NODE_VERSION: "22"
+
+jobs:
+  detect:
+    name: detect stack
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      go: ${{ steps.d.outputs.go }}
+      migrations: ${{ steps.d.outputs.migrations }}
+      chaincode: ${{ steps.d.outputs.chaincode }}
+      web: ${{ steps.d.outputs.web }}
+      container: ${{ steps.d.outputs.container }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: d
+        run: |
+          has() { if [ -e "$1" ]; then echo true; else echo false; fi; }
+          {
+            echo "go=$(has go.mod)"
+            echo "migrations=$( [ -d db/migrations ] && ls db/migrations/*.sql >/dev/null 2>&1 && echo true || echo false )"
+            echo "chaincode=$(has chaincode/recordanchor/go.mod)"
+            echo "web=$(has web/package.json)"
+            echo "container=$(has Dockerfile)"
+          } | tee -a "$GITHUB_OUTPUT"
+
+  go:
+    name: go
+    needs: detect
+    if: needs.detect.outputs.go == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        # Supabase production runs Postgres 17: test against the same major.
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: registry
+          POSTGRES_PASSWORD: registry-ci
+          POSTGRES_DB: registry
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U registry" --health-interval 2s
+          --health-timeout 3s --health-retries 30
+    env:
+      TEST_DATABASE_URL: postgres://registry:registry-ci@localhost:5432/registry?sslmode=disable
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: go.mod and go.sum are tidy
+        run: go mod tidy -diff
+      - name: gofmt
+        run: |
+          unformatted="$(gofmt -l $(go list -f '{{.Dir}}' ./...))"
+          if [ -n "$unformatted" ]; then echo "::error::gofmt needed:"; echo "$unformatted"; exit 1; fi
+      - name: go vet
+        run: go vet ./...
+      - name: golangci-lint config present?
+        id: lintcfg
+        run: |
+          if ls .golangci.y*ml >/dev/null 2>&1; then echo "present=true"; else echo "present=false"; fi >> "$GITHUB_OUTPUT"
+      - name: golangci-lint
+        if: steps.lintcfg.outputs.present == 'true'
+        uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
+        with:
+          version: v2.16.0
+      - name: build every binary
+        run: go build -trimpath ./...
+      - name: test (unit + integration against Postgres, race detector on)
+        run: go test -race -count=1 -shuffle=on -coverprofile=coverage.out ./...
+      - name: coverage summary
+        if: always()
+        run: |
+          if [ -f coverage.out ]; then
+            go tool cover -func=coverage.out | tail -1 | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+
+  migrations:
+    name: migrations
+    needs: detect
+    if: needs.detect.outputs.migrations == 'true' && needs.detect.outputs.go == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        # Supabase production runs Postgres 17: test against the same major.
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: registry
+          POSTGRES_PASSWORD: registry-ci
+          POSTGRES_DB: registry
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U registry" --health-interval 2s
+          --health-timeout 3s --health-retries 30
+    env:
+      DATABASE_URL: postgres://registry:registry-ci@localhost:5432/registry?sslmode=disable
+      BLOB_DIR: /tmp/blobs
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # the immutability check diffs against the base branch
+      - name: merged migrations are immutable and new ones are ordered
+        env:
+          BASE_REF: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+        run: bash scripts/ci/check-migrations.sh "$BASE_REF"
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: apply every migration to an empty database, then seed
+        if: hashFiles('cmd/seed/*.go') != ''
+        run: go run ./cmd/seed
+      - name: re-running is a no-op (migrations and seed are idempotent)
+        if: hashFiles('cmd/seed/*.go') != ''
+        run: go run ./cmd/seed
+      - name: ledger hash chain verifies after seeding
+        if: hashFiles('cmd/ledgerctl/*.go') != ''
+        run: go run ./cmd/ledgerctl verify
+
+  chaincode:
+    name: chaincode
+    needs: detect
+    if: needs.detect.outputs.chaincode == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: chaincode/recordanchor
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: chaincode/recordanchor/go.mod
+          cache-dependency-path: chaincode/recordanchor/go.sum
+      - run: go mod tidy -diff
+      - run: test -z "$(gofmt -l .)" || (gofmt -l .; exit 1)
+      - run: go vet ./...
+      - run: go test -race -count=1 ./...
+
+  web:
+    name: web
+    needs: detect
+    if: needs.detect.outputs.web == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: web/package.json
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+      - name: install (lockfile must match package.json)
+        run: pnpm install --frozen-lockfile
+      - name: lint
+        run: pnpm run --if-present lint
+      - name: typecheck
+        run: pnpm run --if-present typecheck
+      - name: unit tests
+        run: pnpm run --if-present test
+      - name: generated API client matches api/openapi.yaml
+        run: |
+          if node -e 'process.exit(require("./package.json").scripts?.["gen:api"] ? 0 : 1)'; then
+            pnpm run gen:api
+            git diff --exit-code -- . || { echo "::error::run 'pnpm gen:api' and commit the result"; exit 1; }
+          else
+            echo "no gen:api script; skipped"
+          fi
+      - name: production build
+        run: pnpm run build
+        env:
+          NEXT_TELEMETRY_DISABLED: "1"
+
+  container:
+    name: container image
+    needs: detect
+    if: needs.detect.outputs.container == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: docker build (portable artefact for a later Cloudflare/AWS move)
+        run: docker build --pull -t app:ci .
+
+  workflows:
+    name: workflows (actionlint)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: stable
+          cache: false
+      - run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12 -color
+
+  ci-ok:
+    # The single required check. Do not rename without updating the ruleset.
+    name: ci-ok
+    if: always()
+    needs: [detect, workflows, go, migrations, chaincode, web, container]
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: every job passed or was skipped
+        env:
+          RESULTS: ${{ toJSON(needs.*.result) }}
+        run: |
+          echo "$RESULTS"
+          if echo "$RESULTS" | grep -Eq '"(failure|cancelled)"'; then
+            echo "::error::a CI job failed or was cancelled"; exit 1
+          fi

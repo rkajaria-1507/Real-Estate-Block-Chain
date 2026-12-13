@@ -1,0 +1,40 @@
+# Weekly dependency updates, grouped so a week's bumps arrive as a few PRs
+# rather than dozens. Every Dependabot PR runs the same required checks as
+# a human one, so nothing merges red. Security updates are not grouped and
+# arrive as soon as an advisory is published (cooldown does not delay them).
+version: 2
+updates:
+  - package-ecosystem: gomod
+    directories: ["/", "/chaincode/recordanchor"]
+    schedule: { interval: weekly, day: monday, time: "09:00", timezone: Asia/Kolkata }
+    cooldown: { default-days: 5 } # let a fresh release age before we adopt it
+    groups:
+      go-minor-patch:
+        update-types: [minor, patch]
+    commit-message: { prefix: "build(deps)" }
+    open-pull-requests-limit: 5
+
+  - package-ecosystem: npm # also handles pnpm-lock.yaml
+    directory: /web
+    schedule: { interval: weekly, day: monday, time: "09:00", timezone: Asia/Kolkata }
+    cooldown: { default-days: 5 } # let a fresh release age before we adopt it
+    groups:
+      web-minor-patch:
+        update-types: [minor, patch]
+    commit-message: { prefix: "build(deps)" }
+    open-pull-requests-limit: 5
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly, day: monday, time: "09:00", timezone: Asia/Kolkata }
+    cooldown: { default-days: 5 } # let a fresh release age before we adopt it
+    groups:
+      actions:
+        patterns: ["*"]
+    commit-message: { prefix: "ci(deps)" }
+
+  - package-ecosystem: docker
+    directory: /
+    schedule: { interval: weekly, day: monday, time: "09:00", timezone: Asia/Kolkata }
+    cooldown: { default-days: 5 } # let a fresh release age before we adopt it
+    commit-message: { prefix: "build(deps)" }

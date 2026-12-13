@@ -1,0 +1,63 @@
+# Smoke-tests every deployment Vercel reports back to GitHub: previews for PRs,
+# production for main. Vercel's Git integration does the deploying; this only
+# checks that what it deployed answers.
+#
+# Vercel Deployment Protection puts a login in front of preview and *.vercel.app
+# URLs. To let this job through, create a Protection Bypass for Automation secret
+# in Vercel (Project > Settings > Deployment Protection) and save it here as the
+# repository secret VERCEL_AUTOMATION_BYPASS_SECRET. Without it the job reports
+# "skipped: protected" instead of failing.
+name: Deploy smoke test
+
+on:
+  deployment_status:
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    name: smoke (${{ github.event.deployment.environment }})
+    # Only finished deployments created by Vercel's GitHub app.
+    if: >-
+      github.event.deployment_status.state == 'success' &&
+      github.event.deployment.creator.login == 'vercel[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: probe the deployment
+        env:
+          TARGET_URL: ${{ github.event.deployment_status.environment_url || github.event.deployment_status.target_url }}
+          BYPASS: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
+        run: |
+          set -euo pipefail
+          # Never send the bypass secret anywhere but a Vercel deployment URL.
+          if [[ ! "$TARGET_URL" =~ ^https://[a-z0-9.-]+\.vercel\.app/?$ ]]; then
+            echo "::error::unexpected deployment URL: $TARGET_URL"; exit 1
+          fi
+          base="${TARGET_URL%/}"
+          hdr=()
+          [ -n "$BYPASS" ] && hdr=(-H "x-vercel-protection-bypass: $BYPASS")
+
+          code() { curl -sS -o /dev/null -w '%{http_code}' --max-time 30 --retry 3 --retry-all-errors "${hdr[@]}" "$1"; }
+
+          health="$(code "$base/healthz")"
+          echo "GET /healthz -> $health"
+          if [ "$health" = 401 ] || [ "$health" = 403 ]; then
+            echo "::warning::deployment is behind Vercel protection; add VERCEL_AUTOMATION_BYPASS_SECRET to smoke-test it"
+            echo "skipped: protected" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          if [ "$health" = 200 ]; then
+            echo "healthy: $base" >> "$GITHUB_STEP_SUMMARY"; exit 0
+          fi
+          if [ "$health" = 404 ]; then
+            # A frontend project has no /healthz; its home page must render.
+            home="$(code "$base/")"
+            echo "GET / -> $home"
+            if [[ "$home" =~ ^(2|3)[0-9][0-9]$ ]]; then
+              echo "healthy: $base" >> "$GITHUB_STEP_SUMMARY"; exit 0
+            fi
+          fi
+          echo "::error::deployment at $base is not healthy"
+          exit 1

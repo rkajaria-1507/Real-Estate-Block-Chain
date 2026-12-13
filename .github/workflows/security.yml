@@ -1,0 +1,182 @@
+# Security scanning. The ruleset on main requires "security-ok", which
+# aggregates every job here, the same way ci-ok does for CI.
+#
+#   codeql            SAST for Go, TypeScript/JavaScript and the workflows themselves
+#   dependency-review blocks a PR that adds a dependency with a known high/critical CVE
+#   govulncheck       Go vulnerabilities in code paths the binaries actually call
+#   osv-scanner       every lockfile (go.sum, pnpm-lock.yaml) against osv.dev
+#   gitleaks          secrets in the commits a PR adds (full history on main)
+#   zizmor            insecure GitHub Actions patterns (injection, over-broad tokens)
+#
+# Also runs weekly, so a CVE published after a merge is still caught.
+name: Security
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  merge_group:
+  schedule:
+    - cron: "23 3 * * 1" # Mondays 08:53 IST
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: security-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  detect:
+    name: detect stack
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      languages: ${{ steps.d.outputs.languages }}
+      go: ${{ steps.d.outputs.go }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: d
+        run: |
+          langs='"actions"'
+          [ -f go.mod ] && langs="$langs,\"go\""
+          [ -f web/package.json ] && langs="$langs,\"javascript-typescript\""
+          echo "languages=[$langs]" | tee -a "$GITHUB_OUTPUT"
+          echo "go=$([ -f go.mod ] && echo true || echo false)" | tee -a "$GITHUB_OUTPUT"
+
+  codeql:
+    name: codeql (${{ matrix.language }})
+    needs: detect
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      security-events: write # upload results to the Security tab
+      actions: read
+    strategy:
+      fail-fast: false
+      matrix:
+        language: ${{ fromJSON(needs.detect.outputs.languages) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - if: matrix.language == 'go'
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: ${{ matrix.language == 'go' && 'autobuild' || 'none' }}
+          queries: security-extended
+      - uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        with:
+          category: /language:${{ matrix.language }}
+
+  dependency-review:
+    name: dependency review
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: write # summary comment on the PR
+    steps:
+      - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        with:
+          fail-on-severity: high
+          # Copyleft licences that would force us to open-source the platform.
+          deny-licenses: AGPL-1.0-only, AGPL-1.0-or-later, AGPL-3.0-only, AGPL-3.0-or-later, SSPL-1.0
+          comment-summary-in-pr: on-failure
+
+  govulncheck:
+    name: govulncheck
+    needs: detect
+    if: needs.detect.outputs.go == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: api, worker and tools
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
+      - name: chaincode
+        if: hashFiles('chaincode/recordanchor/go.mod') != ''
+        working-directory: chaincode/recordanchor
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
+
+  osv-scanner:
+    name: osv-scanner
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: stable
+          cache: false
+      - name: scan every lockfile
+        run: |
+          if ! git ls-files | grep -Eq '(^|/)(go\.sum|pnpm-lock\.yaml|package-lock\.json)$'; then
+            echo "no lockfiles yet; skipped"; exit 0
+          fi
+          go run github.com/google/osv-scanner/v2/cmd/osv-scanner@v2.7.1 scan source --recursive .
+
+  gitleaks:
+    name: gitleaks
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: stable
+          cache: false
+      - name: scan for committed secrets
+        env:
+          # PRs: only the commits the PR adds. main and schedule: full history.
+          RANGE: ${{ github.event_name == 'pull_request' && format('{0}..{1}', github.event.pull_request.base.sha, github.event.pull_request.head.sha) || '--all' }}
+        run: |
+          go run github.com/zricethezav/gitleaks/v8@v8.30.1 git \
+            --log-opts="$RANGE" --redact --no-banner --exit-code 1 .
+
+  zizmor:
+    name: zizmor (workflow security)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: audit .github/workflows
+        run: pipx run zizmor==1.33.1 --min-severity medium .github/workflows
+
+  security-ok:
+    # The single required check. Do not rename without updating the ruleset.
+    name: security-ok
+    if: always()
+    needs: [detect, codeql, dependency-review, govulncheck, osv-scanner, gitleaks, zizmor]
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: every scan passed or was skipped
+        env:
+          RESULTS: ${{ toJSON(needs.*.result) }}
+        run: |
+          echo "$RESULTS"
+          if echo "$RESULTS" | grep -Eq '"(failure|cancelled)"'; then
+            echo "::error::a security scan failed or was cancelled"; exit 1
+          fi
