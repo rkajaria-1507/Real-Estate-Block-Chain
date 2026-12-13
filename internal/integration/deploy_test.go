@@ -130,6 +130,16 @@ func TestBaselineNoOpOnceVersionedAndProvisionLoginRole(t *testing.T) {
 	a := testutil.NewApp(t, testutil.Config(t))
 	ctx := context.Background()
 
+	// A second start migrates again. The test role is named like the
+	// registry schema, which goose once mistook for a fresh database.
+	if err := db.Migrate(ctx, a.Pool); err != nil {
+		t.Fatalf("second migrate: %v", err)
+	}
+	var tables int
+	if err := a.Pool.QueryRow(ctx, `SELECT count(*) FROM pg_tables WHERE tablename = 'goose_db_version'`).Scan(&tables); err != nil || tables != 1 {
+		t.Fatalf("goose version tables = %d (%v), want 1", tables, err)
+	}
+
 	var before int
 	if err := a.Pool.QueryRow(ctx, `SELECT count(*) FROM goose_db_version`).Scan(&before); err != nil {
 		t.Fatal(err)

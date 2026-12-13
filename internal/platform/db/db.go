@@ -54,9 +54,16 @@ func Migrate(ctx context.Context, pool *pgxpool.Pool) error {
 	return migrateSQL(ctx, sqlDB)
 }
 
+// gooseTable is goose's version table. It lives in public because goose
+// creates it before the first migration creates the registry schema.
+const gooseTable = "public.goose_db_version"
+
 func migrateSQL(ctx context.Context, sqlDB *sql.DB) error {
+	// Schema-qualified, as in Baseline: goose looks for an unqualified table
+	// in current_schema(), which becomes "registry" for a role of that name
+	// once 00001 creates the schema, and it would then re-run every migration.
 	provider, err := goose.NewProvider(goose.DialectPostgres, sqlDB, mustSub(),
-		goose.WithSessionLocker(mustLocker()))
+		goose.WithSessionLocker(mustLocker()), goose.WithTableName(gooseTable))
 	if err != nil {
 		return fmt.Errorf("goose provider: %w", err)
 	}
