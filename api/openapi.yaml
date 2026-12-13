@@ -22,8 +22,8 @@ info:
       means the end).
     * Every response carries `X-Request-ID` (echoed if the caller sent a sane
       one). Quote it when reporting a problem.
-    * Wording follows ADR 0004: fields describe what a source showed and when.
-      Nothing here says "verified".
+    * Wording follows ADR 0004: fields describe what a source showed and
+      when, never a judgement about the record itself.
     * Authorisation: the token's `sub` must belong to an active member of an
       active organisation (`no_membership` / `account_inactive` otherwise).
       Platform staff and organisation admins must have completed two-factor
@@ -264,6 +264,7 @@ components:
         - org.manage
         - access_requests.manage
         - platform.read_all
+        - upload.create
 
     OrganisationKind:
       type: string
@@ -482,7 +483,9 @@ components:
       properties:
         id: { type: string, format: uuid }
         organisationId: { type: string, format: uuid }
-        email: { type: string }
+        email:
+          type: [string, "null"]
+          description: The invited address; removed once the invitation is used or has lapsed for 30 days (data minimisation)
         role: { $ref: "#/components/schemas/Role" }
         status: { type: string, enum: [pending, accepted, revoked, expired] }
         invitedBy: { type: [string, "null"], description: Display name of the inviter }
@@ -1093,11 +1096,18 @@ components:
 
     LedgerVerifyResult:
       type: object
-      required: [intact, go, sql]
+      required: [intact, go, sql, snapshots]
       properties:
-        intact: { type: boolean }
+        intact: { type: boolean, description: Every check below passed }
         go: { $ref: "#/components/schemas/VerifyRun" }
         sql: { $ref: "#/components/schemas/VerifyRun" }
+        snapshots:
+          type: object
+          description: Every stored document row re-hashed against the payload its ledger entry recorded
+          required: [checked, mismatched]
+          properties:
+            checked: { type: integer, format: int64 }
+            mismatched: { type: array, items: { type: string, format: uuid } }
 
     VerifyRun:
       type: object
@@ -1867,6 +1877,7 @@ paths:
             image/jpeg: { schema: { type: string, format: binary } }
             image/png: { schema: { type: string, format: binary } }
             image/tiff: { schema: { type: string, format: binary } }
+        "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
