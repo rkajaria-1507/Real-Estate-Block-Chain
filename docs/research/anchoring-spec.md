@@ -53,7 +53,7 @@ EVM idempotency:
 - Confirmed = receipt status 1 and N>=10 L2 blocks; record block number and log index.
 
 ## 4. Cadence
-vercel.json cron is daily (Hobby limit) and Worker.Tick does one batch per call, so a busy day backs up and history stays unwitnessed for up to 24h. Use Supabase pg_cron + pg_net to POST /internal/cron/anchor every 10 minutes with a secret header (constant-time compare), and loop Tick until caught up or ~50 s budget. Alert if the newest ledger entry is unwitnessed for more than 60 min, and page on ErrConflict.
+vercel.json cron is daily (Hobby limit), so history can stay unwitnessed for up to 24h. (The /internal/cron/anchor handler already loops Tick for a 25 s budget and checks the Bearer CRON_SECRET in constant time; keep that.) Use Supabase pg_cron + pg_net to call /internal/cron/anchor every 10 minutes with that header. Also schedule `ledgerctl verify` and the business-row re-hash nightly; today they exist only as a CLI. Alert if the newest ledger entry is unwitnessed for more than 60 min, and page on ErrConflict.
 
 ## 5. Proof bundle (per report version or source snapshot)
 ```json
