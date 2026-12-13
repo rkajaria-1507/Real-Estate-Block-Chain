@@ -43,13 +43,13 @@ type Config struct {
 	ProvisionAppRole bool
 	// DemoAutoSeed loads the fictional demo data at start-up when the
 	// database is empty. Refused in production.
-	DemoAutoSeed     bool
-	BlobBackend      string // "fs" | "postgres"
-	BlobDir          string
-	BlobMasterKey    []byte // 32 bytes, AES-256 key-encryption key
-	BlobMasterKeyID  string
-	SecureCookies    bool
-	SessionTTL       time.Duration
+	DemoAutoSeed    bool
+	BlobBackend     string // "fs" | "postgres"
+	BlobDir         string
+	BlobMasterKey   []byte // 32 bytes, AES-256 key-encryption key
+	BlobMasterKeyID string
+	// HSTS sends Strict-Transport-Security (on outside development and test).
+	HSTS             bool
 	MaxUploadBytes   int64
 	ReviewSLA        time.Duration
 	SearchSLA        time.Duration
@@ -68,10 +68,30 @@ type Config struct {
 	Fabric           FabricConfig
 	TrustedProxyHops int
 
+	// Auth configures verification of identity-provider tokens (ADR 0008).
+	Auth AuthConfig
+
 	// CronSecret guards the scheduled-job endpoints (/internal/cron/*). Empty
 	// disables them. Vercel Cron sends it as "Authorization: Bearer <secret>".
 	CronSecret string
 }
+
+// AuthConfig holds the identity-provider settings.
+type AuthConfig struct {
+	Issuer   string // AUTH_ISSUER, e.g. https://<ref>.supabase.co/auth/v1
+	Audience string // AUTH_AUDIENCE, default "authenticated"
+	JWKSURL  string // AUTH_JWKS_URL, default {Issuer}/.well-known/jwks.json
+	// MFARequired refuses aal1 sessions for platform roles and
+	// customer_admin (MFA_REQUIRED; default true outside development/test).
+	MFARequired bool
+	// TrustMetadataEmailVerified: see auth.VerifierConfig.
+	TrustMetadataEmailVerified bool
+}
+
+// SupabaseIssuer is the issuer of the project the platform uses today. It is
+// public (it appears in every token and in the web app's bundle); keeping it
+// here as the default means preview and production need no extra setting.
+const SupabaseIssuer = "https://prsotseqsfcfalbafaav.supabase.co/auth/v1"
 
 // FabricConfig holds the Fabric Gateway connection settings.
 type FabricConfig struct {
@@ -102,8 +122,7 @@ func Load() (Config, error) {
 		BlobBackend:          str("BLOB_BACKEND", "fs"),
 		BlobDir:              str("BLOB_DIR", "./var/blobs"),
 		BlobMasterKeyID:      str("BLOB_MASTER_KEY_ID", "local-1"),
-		SessionTTL:           duration("SESSION_TTL", 12*time.Hour, &errs),
-		MaxUploadBytes:       int64(integer("MAX_UPLOAD_BYTES", 20<<20, &errs)),
+		MaxUploadBytes:       int64(integer("MAX_UPLOAD_BYTES", 25<<20, &errs)),
 		ReviewSLA:            duration("REVIEW_SLA", 7*24*time.Hour, &errs),
 		SearchSLA:            duration("SEARCH_SLA", 14*24*time.Hour, &errs),
 		SearchExpressSLA:     duration("SEARCH_EXPRESS_SLA", 3*24*time.Hour, &errs),
@@ -129,7 +148,32 @@ func Load() (Config, error) {
 			StateCode:    str("FABRIC_STATE_CODE", "WB"),
 		},
 	}
-	c.SecureCookies = boolean("SECURE_COOKIES", c.Env == "production", &errs)
+	localEnv := c.Env == "development" || c.Env == "test"
+	c.HSTS = boolean("HSTS", !localEnv, &errs)
+	c.Auth = AuthConfig{
+		Issuer:                     strings.TrimRight(str("AUTH_ISSUER", SupabaseIssuer), "/"),
+		Audience:                   str("AUTH_AUDIENCE", "authenticated"),
+		JWKSURL:                    str("AUTH_JWKS_URL", ""),
+		MFARequired:                boolean("MFA_REQUIRED", !localEnv, &errs),
+		TrustMetadataEmailVerified: boolean("AUTH_TRUST_METADATA_EMAIL_VERIFIED", true, &errs),
+	}
+	if c.Auth.JWKSURL == "" {
+		c.Auth.JWKSURL = c.Auth.Issuer + "/.well-known/jwks.json"
+	}
+	switch c.Env {
+	case "development", "test", "preview", "demo", "production":
+	default:
+		errs = append(errs, fmt.Errorf("APP_ENV must be development, test, preview, demo or production, got %q", c.Env))
+	}
+	for name, raw := range map[string]string{"AUTH_ISSUER": c.Auth.Issuer, "AUTH_JWKS_URL": c.Auth.JWKSURL} {
+		u, err := url.Parse(raw)
+		if err != nil || u.Host == "" || (u.Scheme != "https" && !(localEnv && u.Scheme == "http")) {
+			errs = append(errs, fmt.Errorf("%s must be an https URL", name))
+		}
+	}
+	if c.Env == "production" && !c.Auth.MFARequired {
+		errs = append(errs, errors.New("MFA_REQUIRED=false is not allowed in production"))
+	}
 
 	if c.DatabaseURL == "" {
 		errs = append(errs, errors.New("DATABASE_URL is required"))
@@ -178,8 +222,8 @@ func Load() (Config, error) {
 	if c.AnchorBatchMax < 1 || c.AnchorBatchMax > 10000 {
 		errs = append(errs, errors.New("ANCHOR_BATCH_MAX must be between 1 and 10000"))
 	}
-	if c.MaxUploadBytes < 1024 {
-		errs = append(errs, errors.New("MAX_UPLOAD_BYTES is too small"))
+	if c.MaxUploadBytes < 1024 || c.MaxUploadBytes > 25<<20 {
+		errs = append(errs, errors.New("MAX_UPLOAD_BYTES must be between 1 KiB and 25 MiB"))
 	}
 
 	if raw := os.Getenv("BLOB_MASTER_KEY"); raw != "" {
