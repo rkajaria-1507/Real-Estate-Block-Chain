@@ -20,7 +20,7 @@ export async function startEnrolment(): Promise<Enrolment> {
   return { ok: true, factorId: data.id, qr: data.totp.qr_code, secret: data.totp.secret };
 }
 
-async function verify(factorId: string, code: string): Promise<string | null> {
+async function checkCode(factorId: string, code: string): Promise<string | null> {
   const supabase = await createSupabaseServerClient();
   const { error } = await supabase.auth.mfa.challengeAndVerify({ factorId, code });
   return error ? authMessage(error.code, 'That code did not work. Try the newest code from your app.') : null;
@@ -32,7 +32,7 @@ export async function confirmEnrolment(_prev: ActionState, fd: FormData): Promis
   if (!parsed.success) return { ok: false, fields: fieldErrors(parsed.error) };
   const factorId = values.factorId;
   if (!factorId) return { ok: false, message: 'Start the setup again.' };
-  const err = await verify(factorId, parsed.data.code);
+  const err = await checkCode(factorId, parsed.data.code);
   if (err) return { ok: false, fields: { code: err } };
   redirect(values.next && values.next.startsWith('/') && !values.next.startsWith('//') ? values.next : '/desk');
 }
@@ -45,7 +45,7 @@ export async function answerChallenge(_prev: ActionState, fd: FormData): Promise
   const { data } = await supabase.auth.mfa.listFactors();
   const factor = data?.totp.find((f) => f.status === 'verified');
   if (!factor) return { ok: false, message: 'No authenticator is set up for this account.' };
-  const err = await verify(factor.id, parsed.data.code);
+  const err = await checkCode(factor.id, parsed.data.code);
   if (err) return { ok: false, fields: { code: err } };
   redirect(values.next && values.next.startsWith('/') && !values.next.startsWith('//') ? values.next : '/desk');
 }

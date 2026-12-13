@@ -6,7 +6,7 @@ import type { components } from '@/lib/api/schema';
 
 export type VerifyOutcome = { ok: true; result: components['schemas']['LedgerVerifyResult']; at: string } | { ok: false; message: string };
 
-/** Re-checks every entry, stored document and checkpoint (GET /ledger/verify). */
+/** Re-checks every entry, stored document and checkpoint (the API's ledger check endpoint). */
 export async function checkChain(): Promise<VerifyOutcome> {
   try {
     const client = await api();

@@ -91,14 +91,16 @@ export function Skeleton({ className }: { className?: string }) {
 export function DataList({
   items,
   className,
+  narrow,
 }: {
   items: { label: ReactNode; value: ReactNode; key?: string }[];
   className?: string;
+  narrow?: boolean;
 }) {
   return (
     <dl className={cn('divide-y divide-rule', className)}>
       {items.map((it, i) => (
-        <div key={it.key ?? i} className="grid gap-1 py-2.5 sm:grid-cols-[11rem_1fr] sm:gap-4">
+        <div key={it.key ?? i} className={cn('grid gap-1 py-2.5', narrow ? 'grid-cols-[6rem_1fr] gap-3' : 'sm:grid-cols-[11rem_1fr] sm:gap-4')}>
           <dt className="text-[0.8125rem] text-ink-muted">{it.label}</dt>
           <dd className="min-w-0 text-sm text-ink">{it.value}</dd>
         </div>

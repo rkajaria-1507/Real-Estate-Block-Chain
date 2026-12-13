@@ -165,6 +165,7 @@ export default async function PropertyPage({ params, searchParams }: Props) {
             <TitleBlock parts={titleParts(property)} vertical />
           </div>
           <DataList
+            narrow
             items={[
               { label: 'Address', value: property.address ?? '—' },
               { label: 'Added', value: formatDate(property.createdAt) },

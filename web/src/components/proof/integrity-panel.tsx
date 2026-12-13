@@ -77,7 +77,7 @@ export function IntegrityPanel({ integrity, proofHref }: { integrity: Integrity;
         {inc ? (
           <Row label="Inclusion proof">
             <span>
-              Leaf {formatInteger(inc.leafIndex)} of {formatInteger(inc.treeSize)}, {inc.auditPath.length} hashes on the
+              Leaf index {formatInteger(inc.leafIndex)} of {formatInteger(inc.treeSize)}, {inc.auditPath.length} hashes on the
               audit path to root{' '}
             </span>
             <Hash value={inc.merkleRoot} label="Merkle root" />
