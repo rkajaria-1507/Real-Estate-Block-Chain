@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -11,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/rkajaria-1507/real-estate-block-chain/internal/httpapi"
+	proofpkg "github.com/rkajaria-1507/real-estate-block-chain/internal/proof"
 	"github.com/rkajaria-1507/real-estate-block-chain/internal/seed"
 	"github.com/rkajaria-1507/real-estate-block-chain/internal/testutil"
 )
@@ -272,6 +274,42 @@ func TestSeedAndHTTPSurface(t *testing.T) {
 			} `json:"inclusion"`
 		}
 		cl.json(call{method: "GET", path: "/ledger/entries/" + seq + "/proof", token: admin}, 200, &proof)
+
+		// The document's portable bundle verifies offline against the
+		// published keys and the downloaded bytes.
+		docPath := "/documents/" + docs[0].ID
+		cl.problem(call{method: "GET", path: docPath + "/proof", token: other}, 404, "not_found")
+		var bundleRaw json.RawMessage
+		cl.json(call{method: "GET", path: docPath + "/proof", token: admin}, 200, &bundleRaw)
+		res, file := cl.do(call{method: "GET", path: docPath + "/download", token: admin})
+		if res.StatusCode != http.StatusOK {
+			t.Fatalf("download for proof = %d", res.StatusCode)
+		}
+		res, keysRaw := cl.do(call{method: "GET", path: "/.well-known/ledger-keys.json"})
+		if res.StatusCode != http.StatusOK || res.Header.Get("Access-Control-Allow-Origin") != "*" {
+			t.Fatalf("ledger keys = %d %v", res.StatusCode, res.Header)
+		}
+		var keys proofpkg.LedgerKeys
+		if err := json.Unmarshal(keysRaw, &keys); err != nil || len(keys.Keys) != 1 || keys.Keys[0].JWK.Crv != "P-256" {
+			t.Fatalf("ledger keys = %s (%v)", keysRaw, err)
+		}
+		b, err := proofpkg.ParseBundle(bundleRaw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rep := proofpkg.Verify(context.Background(), b, proofpkg.VerifyOptions{File: file, Keys: &keys})
+		for _, st := range rep.Steps {
+			want := proofpkg.Pass
+			if st.N >= 6 {
+				want = proofpkg.Skip // the simulated witness proves nothing
+			}
+			if st.Result != want {
+				t.Errorf("bundle step %d %s = %s (%s)", st.N, st.Name, st.Result, st.Detail)
+			}
+		}
+		if rep := proofpkg.Verify(context.Background(), b, proofpkg.VerifyOptions{File: []byte("another file"), Keys: &keys}); !rep.Failed() {
+			t.Fatal("a different file must fail step 1")
+		}
 		cl.json(call{method: "POST", path: "/public/check", body: map[string]string{"sha256": docs[0].ContentSHA256}}, 200, &check)
 		if check.Anchoring == nil || check.Anchoring.Status != "anchored" {
 			t.Fatalf("check after anchoring = %+v", check)

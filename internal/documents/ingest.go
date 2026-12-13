@@ -195,3 +195,36 @@ func VerifySnapshots(ctx context.Context, q db.DBTX) (RowCheck, error) {
 	}
 	return out, rows.Err()
 }
+
+// RecordedPayload rebuilds the ledger payload of snapshot id from its stored
+// row and returns it with the seq of its "recorded" entry (0 if none). It
+// goes into the snapshot's proof bundle, where anyone can re-hash it.
+func RecordedPayload(ctx context.Context, q db.DBTX, id uuid.UUID) (map[string]any, int64, error) {
+	var (
+		org                       uuid.UUID
+		system, method, asOf, vis string
+		at                        time.Time
+		sha, series               []byte
+		unit, parcel              *uuid.UUID
+		seq                       *int64
+	)
+	err := q.QueryRow(ctx, `
+		SELECT s.source_system_code, s.organisation_id, s.retrieved_at, s.retrieval_method,
+		       to_char(s.record_as_of, 'YYYY-MM-DD'), s.content_sha256, s.visibility, s.series_key,
+		       s.property_unit_id, s.land_parcel_id,
+		       (SELECT e.seq FROM ledger.entry e
+		         WHERE e.entity_type = 'source_snapshot' AND e.entity_id = s.id AND e.event = 'recorded'
+		         ORDER BY e.seq LIMIT 1)
+		  FROM registry.source_snapshot s WHERE s.id = $1`, id).
+		Scan(&system, &org, &at, &method, &asOf, &sha, &vis, &series, &unit, &parcel, &seq)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, 0, apperr.NotFound("document not found")
+	}
+	if err != nil {
+		return nil, 0, err
+	}
+	if seq == nil {
+		return nil, 0, nil
+	}
+	return snapshotPayload(id, system, org, at, method, asOf, sha, vis, series, unit, parcel), *seq, nil
+}

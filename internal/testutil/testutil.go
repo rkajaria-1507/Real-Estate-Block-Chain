@@ -37,7 +37,7 @@ func Config(t *testing.T) config.Config {
 		MaxUploadBytes: 25 << 20, TrustedProxyHops: 0, ReviewSLA: 7 * 24 * time.Hour,
 		SearchSLA: 14 * 24 * time.Hour, SearchExpressSLA: 3 * 24 * time.Hour,
 		DocumentSharing: config.SharingOff, CatalogOrgKinds: []string{"law_firm", "lender"},
-		BillingPolicy: "free", AnchorBackend: "simulated", AnchorBatchMax: 500, AnchorMaxWait: 0,
+		BillingPolicy: "free", Anchor: config.AnchorConfig{Witnesses: []string{"simulated"}, LogID: "wb-records/test", CronBudget: 20 * time.Second}, AnchorBatchMax: 500, AnchorMaxWait: 0,
 		AnchorInterval: time.Second, Fabric: config.FabricConfig{StateCode: "WB"},
 	}
 }

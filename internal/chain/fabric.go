@@ -23,6 +23,11 @@ import (
 
 // Fabric anchors through the Fabric Gateway (Fabric 2.4+) to the
 // `recordanchor` chaincode in chaincode/recordanchor.
+//
+// Not on the launch path (ADR 0012): it is optional and off unless
+// ANCHOR_WITNESSES lists "fabric", which needs a second organisation
+// running a peer to add anything over the public-chain anchor. It plugs in
+// through AnchorerWitness.
 type Fabric struct {
 	conn     *grpc.ClientConn
 	gw       *client.Gateway
@@ -49,32 +54,32 @@ func NewFabric(c config.FabricConfig) (*Fabric, error) {
 	}
 	certPEM, err := os.ReadFile(c.CertPath)
 	if err != nil {
-		conn.Close()
+		_ = conn.Close()
 		return nil, fmt.Errorf("fabric: read cert: %w", err)
 	}
 	cert, err := identity.CertificateFromPEM(certPEM)
 	if err != nil {
-		conn.Close()
+		_ = conn.Close()
 		return nil, err
 	}
 	id, err := identity.NewX509Identity(c.MSPID, cert)
 	if err != nil {
-		conn.Close()
+		_ = conn.Close()
 		return nil, err
 	}
 	keyPEM, err := os.ReadFile(c.KeyPath)
 	if err != nil {
-		conn.Close()
+		_ = conn.Close()
 		return nil, fmt.Errorf("fabric: read key: %w", err)
 	}
 	key, err := identity.PrivateKeyFromPEM(keyPEM)
 	if err != nil {
-		conn.Close()
+		_ = conn.Close()
 		return nil, err
 	}
 	sign, err := identity.NewPrivateKeySign(key)
 	if err != nil {
-		conn.Close()
+		_ = conn.Close()
 		return nil, err
 	}
 	gw, err := client.Connect(id,
@@ -87,7 +92,7 @@ func NewFabric(c config.FabricConfig) (*Fabric, error) {
 		client.WithCommitStatusTimeout(2*time.Minute),
 	)
 	if err != nil {
-		conn.Close()
+		_ = conn.Close()
 		return nil, err
 	}
 	contract := gw.GetNetwork(c.Channel).GetContract(c.Chaincode)
@@ -96,8 +101,8 @@ func NewFabric(c config.FabricConfig) (*Fabric, error) {
 
 // Close releases the connection.
 func (f *Fabric) Close() {
-	f.gw.Close()
-	f.conn.Close()
+	_ = f.gw.Close()
+	_ = f.conn.Close()
 }
 
 // Method implements Anchorer.
@@ -120,7 +125,7 @@ func (f *Fabric) AnchorBatch(ctx context.Context, b Batch) (Receipt, error) {
 	tx, err := proposal.EndorseWithContext(ctx)
 	if err != nil {
 		if isConflict(err) {
-			return Receipt{}, fmt.Errorf("%w: %v", ErrConflict, err)
+			return Receipt{}, fmt.Errorf("%w: %w", ErrConflict, err)
 		}
 		return Receipt{}, fmt.Errorf("fabric endorse: %w", err)
 	}

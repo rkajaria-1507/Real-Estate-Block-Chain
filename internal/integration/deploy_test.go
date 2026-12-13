@@ -3,8 +3,6 @@ package integration
 import (
 	"bytes"
 	"context"
-	"io"
-	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -80,22 +78,21 @@ func TestAnchorLeaseExcludesSecondWorkerAndExpires(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	w := chain.NewWorker(a.Pool, chain.NewSimulated(), chain.WorkerOptions{State: "WB", BatchMax: 100},
-		slog.New(slog.NewTextHandler(io.Discard, nil)))
+	w := worker(t, a, 100, chain.NewSimulated())
 
 	// Someone else holds a live lease: this worker must stand aside.
 	if _, err := a.Pool.Exec(ctx, `UPDATE ledger.worker_lease SET holder = gen_random_uuid(), expires_at = now() + interval '1 minute' WHERE name = 'anchor'`); err != nil {
 		t.Fatal(err)
 	}
-	if n, err := w.Tick(ctx); err != nil || n != 0 {
-		t.Fatalf("tick under a foreign lease = %d, %v; want 0, nil", n, err)
+	if res, err := w.Run(ctx, time.Second); err != nil || !res.Busy || res.Checkpoints != 0 {
+		t.Fatalf("run under a foreign lease = %+v, %v; want busy", res, err)
 	}
 	// The holder died: once the lease expires the work is picked up.
 	if _, err := a.Pool.Exec(ctx, `UPDATE ledger.worker_lease SET expires_at = now() - interval '1 second' WHERE name = 'anchor'`); err != nil {
 		t.Fatal(err)
 	}
-	if n, err := w.Tick(ctx); err != nil || n != 1 {
-		t.Fatalf("tick after expiry = %d, %v; want 1, nil", n, err)
+	if res, err := w.Run(ctx, time.Second); err != nil || res.Entries != 1 {
+		t.Fatalf("run after expiry = %+v, %v; want 1 entry", res, err)
 	}
 	// and the lease is released for the next run
 	var free bool
@@ -124,7 +121,7 @@ func TestCronEndpointsNeedTheSecret(t *testing.T) {
 	if rec := call("Bearer wrong"); rec.Code != http.StatusNotFound {
 		t.Fatalf("wrong secret: %d", rec.Code)
 	}
-	if rec := call("Bearer " + cfg.CronSecret); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"backend":"simulated"`) {
+	if rec := call("Bearer " + cfg.CronSecret); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"witnesses":["simulated"]`) {
 		t.Fatalf("right secret: %d %s", rec.Code, rec.Body)
 	}
 }

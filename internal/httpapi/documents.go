@@ -9,6 +9,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/rkajaria-1507/real-estate-block-chain/internal/apperr"
+	"github.com/rkajaria-1507/real-estate-block-chain/internal/auth"
 	"github.com/rkajaria-1507/real-estate-block-chain/internal/documents"
 	"github.com/rkajaria-1507/real-estate-block-chain/internal/page"
 	"github.com/rkajaria-1507/real-estate-block-chain/internal/platform/dates"
@@ -33,6 +34,7 @@ func (h *API) documentRoutes(r chi.Router) {
 	r.Get("/documents/{id}/quote", h.h(h.quote))
 	r.Post("/documents/{id}/unlock", h.h(h.unlock))
 	r.Get("/documents/{id}/download", h.h(h.download))
+	r.Get("/documents/{id}/proof", h.h(h.documentProof))
 	r.Get("/documents/{id}/access-log", h.h(h.accessLog))
 }
 
@@ -235,6 +237,37 @@ func (h *API) download(w http.ResponseWriter, r *http.Request) error {
 	ext := map[string]string{"application/pdf": ".pdf", "image/jpeg": ".jpg", "image/png": ".png", "image/tiff": ".tif"}[c.Document.MediaType]
 	serveFile(w, c.Document.MediaType, c.Document.ID.String()+ext, c.Document.ContentSHA256, c.Bytes)
 	return nil
+}
+
+// documentProof returns the portable proof bundle (anchoring spec s5) of a
+// document the caller may open. Proofs go only to entitled users: they
+// carry the ledger payload (ids and hashes, no personal data) and the
+// inclusion path, which outsiders never see.
+func (h *API) documentProof(w http.ResponseWriter, r *http.Request) error {
+	id, err := pathID(r)
+	if err != nil {
+		return err
+	}
+	d, err := h.a.Documents.Get(r.Context(), principal(r), id)
+	if err != nil {
+		return err
+	}
+	if !d.CanOpen() && !principal(r).Can(auth.PermPlatformReadAll) {
+		return apperr.Forbidden("unlock this document to get its proof")
+	}
+	payload, seq, err := documents.RecordedPayload(r.Context(), h.a.Pool, d.ID)
+	if err != nil {
+		return err
+	}
+	if seq == 0 {
+		return apperr.NotFound("this document has no ledger entry").WithCode("not_anchored")
+	}
+	b, err := proof.BuildBundle(r.Context(), h.a.Pool, seq,
+		&proof.Subject{Kind: "source_snapshot", ID: d.ID, FileSHA256: d.ContentSHA256}, payload)
+	if err != nil {
+		return err
+	}
+	return ok(w, b)
 }
 
 func (h *API) accessLog(w http.ResponseWriter, r *http.Request) error {

@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"crypto/subtle"
+	"errors"
 	"net/http"
 	"strings"
 	"time"
@@ -10,22 +11,22 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/rkajaria-1507/real-estate-block-chain/internal/apperr"
+	"github.com/rkajaria-1507/real-estate-block-chain/internal/chain"
 	"github.com/rkajaria-1507/real-estate-block-chain/internal/httpx"
 	"github.com/rkajaria-1507/real-estate-block-chain/internal/integrity"
 )
 
 // Scheduled jobs for hosts that cannot run a long-lived worker process
-// (Vercel functions). A scheduler (Vercel Cron, Cloud Scheduler, plain cron
-// with curl) calls these with "Authorization: Bearer $CRON_SECRET". Where a
-// worker process can run, prefer cmd/worker: it anchors within seconds
-// instead of once per schedule tick.
-
-// cronBudget keeps a run well inside the platform's function time limit.
-const cronBudget = 25 * time.Second
+// (Vercel functions). A scheduler (Supabase pg_cron + pg_net every 10
+// minutes, Vercel Cron daily as a fallback, or plain cron with curl) calls
+// these with "Authorization: Bearer $CRON_SECRET". Where a worker process
+// can run, cmd/worker anchors continuously instead.
 
 func (a *App) cronRoutes(r chi.Router) {
 	r.Use(a.requireCronSecret)
+	// GET for Vercel Cron, POST for Supabase pg_net (deploy/supabase/cron.sql).
 	r.Get("/anchor", a.cronAnchor)
+	r.Post("/anchor", a.cronAnchor)
 	r.Get("/sweep", a.cronSweep)
 	r.Get("/verify", a.cronVerify)
 }
@@ -42,35 +43,41 @@ func (a *App) requireCronSecret(next http.Handler) http.Handler {
 	})
 }
 
-// cronAnchor anchors pending ledger entries in batches until none are left
-// or the time budget runs out; the next run picks up the rest.
+// cronAnchor builds checkpoints and drives witnesses for one bounded run
+// (ANCHOR_CRON_BUDGET, 50 s by default); the next call picks up the rest.
+// The work is detached from the request: a scheduler that gives up on the
+// HTTP call (pg_net times out) must not abort a run half-way, although
+// every step is safe to abort.
 func (a *App) cronAnchor(w http.ResponseWriter, r *http.Request) {
-	worker, closeFn, err := a.AnchorWorker()
+	a.OIDCTokens().Set(r.Header.Get("x-vercel-oidc-token"))
+	budget := a.Cfg.Anchor.CronBudget
+	if budget <= 0 {
+		budget = 50 * time.Second
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), budget+leaseGrace)
+	defer cancel()
+	worker, err := a.AnchorWorker(ctx)
 	if err != nil {
-		a.Log.Error("cron anchor: build worker", "err", err)
-		httpx.WriteProblem(w, r, err)
+		a.Log.Error("cron anchor: anchoring is misconfigured", "err", a.Redactor().Redact(err), "alert", true)
+		httpx.WriteProblem(w, r, apperr.New(apperr.KindUnavailable, "anchoring is misconfigured; see logs"))
 		return
 	}
-	defer closeFn()
-	total, batches := 0, 0
-	if worker != nil {
-		deadline := time.Now().Add(cronBudget)
-		for time.Now().Before(deadline) {
-			n, err := worker.Tick(r.Context())
-			if err != nil {
-				a.Log.Error("cron anchor: tick", "err", err, "anchored", total)
-				httpx.WriteProblem(w, r, apperr.New(apperr.KindUnavailable, "anchoring failed; see logs"))
-				return
-			}
-			if n == 0 {
-				break
-			}
-			total += n
-			batches++
-		}
+	if worker == nil {
+		httpx.WriteJSON(w, http.StatusOK, map[string]any{"witnesses": []string{}, "off": true})
+		return
 	}
-	httpx.WriteJSON(w, http.StatusOK, map[string]any{"backend": a.Cfg.AnchorBackend, "batches": batches, "entries": total})
+	res, err := worker.Run(ctx, budget)
+	if err != nil {
+		a.Log.Error("cron anchor: run failed", "err", a.Redactor().Redact(err), "result", res,
+			"alert", errors.Is(err, chain.ErrConflict))
+		httpx.WriteProblem(w, r, apperr.New(apperr.KindUnavailable, "anchoring failed; see logs"))
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"witnesses": worker.Methods(), "result": res})
 }
+
+// leaseGrace lets the last external call of a run finish after its budget.
+const leaseGrace = 30 * time.Second
 
 // cronSweep does the daily housekeeping: abandoned uploads, stored objects
 // no row references, expired rate-limit windows, invitation emails kept

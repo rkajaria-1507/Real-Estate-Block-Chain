@@ -1,6 +1,6 @@
 // Command worker runs background jobs: ledger anchoring, the orphaned-object
 // sweeper and expired-session cleanup. Several replicas may run; anchoring
-// is guarded by a Postgres advisory lock.
+// is guarded by a lease row (ledger.worker_lease) that fences every write.
 package main
 
 import (
@@ -34,16 +34,15 @@ func main() {
 	defer a.Close()
 
 	g, gctx := errgroup.WithContext(ctx)
-	w, closeFn, err := a.AnchorWorker()
+	w, err := a.AnchorWorker(ctx)
 	if err != nil {
-		log.Error("anchor worker", "err", err)
+		log.Error("anchor worker", "err", a.Redactor().Redact(err))
 		os.Exit(1)
 	}
-	defer closeFn()
 	if w != nil {
-		g.Go(func() error { return w.Run(gctx) })
+		g.Go(func() error { return w.Loop(gctx, cfg.AnchorInterval) })
 	} else {
-		log.Warn("ANCHOR_BACKEND=none: the ledger is not anchored anywhere")
+		log.Warn("ANCHOR_WITNESSES=none: no checkpoints are signed or witnessed")
 	}
 	g.Go(func() error {
 		t := time.NewTicker(time.Hour)

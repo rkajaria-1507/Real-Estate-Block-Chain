@@ -61,7 +61,8 @@ type Config struct {
 
 	BillingPolicy string // name of the billing.Policy to use; "free" is the only one built
 
-	AnchorBackend    string // "none" | "simulated" | "fabric"
+	// Anchor configures checkpoints and witnesses (ANCHOR_WITNESSES etc.).
+	Anchor           AnchorConfig
 	AnchorInterval   time.Duration
 	AnchorBatchMax   int
 	AnchorMaxWait    time.Duration
@@ -130,7 +131,6 @@ func Load() (Config, error) {
 		DocumentSharing:      SharingMode(str("DOCUMENT_SHARING", string(SharingOff))),
 		CatalogOrgKinds:      list("CATALOG_ORG_KINDS", []string{"law_firm", "lender"}),
 		BillingPolicy:        str("BILLING_POLICY", "free"),
-		AnchorBackend:        str("ANCHOR_BACKEND", "simulated"),
 		AnchorInterval:       duration("ANCHOR_INTERVAL", 10*time.Second, &errs),
 		AnchorBatchMax:       integer("ANCHOR_BATCH_MAX", 500, &errs),
 		AnchorMaxWait:        duration("ANCHOR_MAX_WAIT", 60*time.Second, &errs),
@@ -213,14 +213,7 @@ func Load() (Config, error) {
 	if c.CronSecret != "" && len(c.CronSecret) < 32 {
 		errs = append(errs, errors.New("CRON_SECRET must be at least 32 characters"))
 	}
-	switch c.AnchorBackend {
-	case "none", "simulated", "fabric":
-	default:
-		errs = append(errs, fmt.Errorf("ANCHOR_BACKEND must be none, simulated or fabric, got %q", c.AnchorBackend))
-	}
-	if c.Env == "production" && c.AnchorBackend == "simulated" {
-		errs = append(errs, errors.New("ANCHOR_BACKEND=simulated is not allowed in production"))
-	}
+	loadAnchor(&c, &errs)
 	if c.AnchorBatchMax < 1 || c.AnchorBatchMax > 10000 {
 		errs = append(errs, errors.New("ANCHOR_BATCH_MAX must be between 1 and 10000"))
 	}

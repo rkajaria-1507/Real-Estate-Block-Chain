@@ -57,10 +57,9 @@ linters:
         linters: [gosec, noctx, bodyclose]
       - path: internal/testutil/
         linters: [gosec]
-      # Anchoring internals belong to the anchoring workstream; this branch
-      # only keeps them compiling.
-      - path: internal/chain/
-        linters: [errorlint, gosec]
+      # Test helpers that stand up a TSA and a simulated chain.
+      - path: internal/chain/(tsa/tsatest|evm/evmtest)/
+        linters: [gosec]
 
 formatters:
   enable:

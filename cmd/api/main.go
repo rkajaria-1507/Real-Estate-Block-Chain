@@ -67,7 +67,7 @@ func main() {
 	g, gctx := errgroup.WithContext(ctx)
 	g.Go(func() error {
 		log.Info("listening", "addr", cfg.HTTPAddr, "env", cfg.Env, "billing", cfg.BillingPolicy,
-			"sharing", cfg.DocumentSharing, "anchor", cfg.AnchorBackend)
+			"sharing", cfg.DocumentSharing, "witnesses", cfg.Anchor.Witnesses)
 		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			return err
 		}
@@ -80,14 +80,13 @@ func main() {
 		return srv.Shutdown(shutdown)
 	})
 	if cfg.EmbeddedWorker {
-		w, closeFn, err := a.AnchorWorker()
+		w, err := a.AnchorWorker(ctx)
 		if err != nil {
-			log.Error("anchor worker", "err", err)
+			log.Error("anchor worker", "err", a.Redactor().Redact(err))
 			os.Exit(1)
 		}
-		defer closeFn()
 		if w != nil {
-			g.Go(func() error { return w.Run(gctx) })
+			g.Go(func() error { return w.Loop(gctx, cfg.AnchorInterval) })
 		}
 	}
 	if err := g.Wait(); err != nil {

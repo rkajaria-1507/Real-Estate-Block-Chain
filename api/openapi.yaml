@@ -28,6 +28,10 @@ info:
       active organisation (`no_membership` / `account_inactive` otherwise).
       Platform staff and organisation admins must have completed two-factor
       sign-in (`aal2`) when MFA is enforced (`mfa_required`).
+    * Checkpoint signing keys and EVM submitter accounts are published, outside
+      this API's base path, at `GET /.well-known/ledger-keys.json`
+      (`{log_id, keys: [{key_id, alg, public_key_pem, jwk, valid_from,
+      valid_to}], evm: [{chain_id, contract, submitter}]}`).
   license:
     name: Proprietary
 servers:
@@ -291,8 +295,32 @@ components:
         entrySeq: { type: [integer, "null"], format: int64 }
         anchoring:
           oneOf:
-            - $ref: "#/components/schemas/AnchorStatus"
+            - $ref: "#/components/schemas/PublicAnchorStatus"
             - type: "null"
+
+    PublicAnchorStatus:
+      type: object
+      description: |
+        Whether a signed checkpoint covering the entry has been witnessed,
+        with the checkpoint hash and the witness references anyone can look
+        up (a Base transaction, a TSA serial). Entry hashes, Merkle roots and
+        inclusion paths are never public.
+      required: [status, checkpoint]
+      properties:
+        status: { type: string, enum: [pending, anchored] }
+        checkpoint:
+          oneOf:
+            - $ref: "#/components/schemas/PublicCheckpoint"
+            - type: "null"
+
+    PublicCheckpoint:
+      type: object
+      required: [checkpointHash, keyId, issuedAt, witnesses]
+      properties:
+        checkpointHash: { $ref: "#/components/schemas/Sha256Hex" }
+        keyId: { type: string, description: "Signing key, published at /.well-known/ledger-keys.json" }
+        issuedAt: { type: string, format: date-time }
+        witnesses: { type: array, items: { $ref: "#/components/schemas/Witness" } }
 
     PublicLedgerHead:
       type: object
@@ -781,32 +809,44 @@ components:
 
     Checkpoint:
       type: object
-      description: A batch of ledger entries committed as one Merkle root and stamped by witnesses (ADR 0011).
-      required: [id, fromSeq, toSeq, entryCount, merkleRoot, headHash, issuedAt, witnesses]
+      description: |
+        A batch of ledger entries committed as one RFC 6962 Merkle root in an
+        RFC 8785 canonical body, hashed and signed (ES256), and stamped by
+        witnesses (ADR 0011, ADR 0012). Checkpoints chain by
+        `prevCheckpointHash`.
+      required: [id, logId, fromSeq, toSeq, entryCount, merkleRoot, headHash, checkpointHash, prevCheckpointHash,
+                 keyId, signature, issuedAt, witnesses]
       properties:
         id: { type: string, format: uuid }
+        logId: { type: string, examples: [wb-records/prod] }
         fromSeq: { type: integer, format: int64 }
         toSeq: { type: integer, format: int64 }
         entryCount: { type: integer }
         merkleRoot: { $ref: "#/components/schemas/Sha256Hex" }
         headHash: { $ref: "#/components/schemas/Sha256Hex" }
-        checkpointHash:
-          oneOf:
-            - $ref: "#/components/schemas/Sha256Hex"
-            - type: "null"
-          description: SHA-256 of the canonical signed checkpoint body, once signed checkpoints are live
+        checkpointHash: { $ref: "#/components/schemas/Sha256Hex" }
+        prevCheckpointHash: { $ref: "#/components/schemas/Sha256Hex" }
+        keyId: { type: string }
+        signature: { type: string, contentEncoding: base64, description: ASN.1 DER ECDSA P-256 signature over checkpointHash }
         issuedAt: { type: string, format: date-time }
         witnesses: { type: array, items: { $ref: "#/components/schemas/Witness" } }
 
     Witness:
       type: object
-      required: [method, status, simulated]
+      required: [method, status, simulated, details]
       properties:
-        method: { type: string, examples: [rfc3161, evm, fabric, simulated] }
-        status: { type: string, enum: [submitting, confirmed, failed] }
+        method: { type: string, enum: [rfc3161, evm, fabric, simulated] }
+        status: { type: string, enum: [pending, submitting, submitted, confirmed, failed] }
         externalRef: { type: [string, "null"], description: "Transaction hash, TSA serial, ..." }
         confirmedAt: { type: [string, "null"], format: date-time }
         simulated: { type: boolean, description: A development stand-in that proves nothing }
+        details:
+          type: object
+          description: |
+            Public, method-specific evidence: for `evm` chain_id, contract,
+            tx_hash, block_number, log_index, submitter, anchored_at; for
+            `rfc3161` tsa, gen_time, serial, policy.
+          additionalProperties: true
 
     CheckpointPage:
       type: object
@@ -1096,7 +1136,7 @@ components:
 
     LedgerVerifyResult:
       type: object
-      required: [intact, go, sql, snapshots]
+      required: [intact, go, sql, snapshots, checkpoints]
       properties:
         intact: { type: boolean, description: Every check below passed }
         go: { $ref: "#/components/schemas/VerifyRun" }
@@ -1108,6 +1148,14 @@ components:
           properties:
             checked: { type: integer, format: int64 }
             mismatched: { type: array, items: { type: string, format: uuid } }
+        checkpoints:
+          type: object
+          description: Every signed checkpoint checked again (hash, signature, contiguity, Merkle root)
+          required: [checked, firstBadFromSeq]
+          properties:
+            checked: { type: integer, format: int64 }
+            firstBadFromSeq: { type: [integer, "null"], format: int64 }
+            reason: { type: string }
 
     VerifyRun:
       type: object
@@ -1119,11 +1167,91 @@ components:
 
     LedgerEntryProof:
       type: object
-      required: [entry, inclusion, checkpoint]
+      required: [entry, inclusion, checkpoint, bundle]
       properties:
         entry: { $ref: "#/components/schemas/LedgerEntry" }
         inclusion: { $ref: "#/components/schemas/InclusionProof" }
         checkpoint: { $ref: "#/components/schemas/Checkpoint" }
+        bundle: { $ref: "#/components/schemas/ProofBundle" }
+
+    ProofBundle:
+      type: object
+      description: |
+        The portable proof of anchoring spec s5, verifiable offline by anyone
+        with `ledgerctl verify-proof` (seven steps: file hash, payload hash,
+        entry hash, RFC 6962 inclusion, checkpoint hash and signature against
+        /.well-known/ledger-keys.json, RFC 3161 token, Base anchor). Its
+        fields are snake_case because it is an interchange format, not an API
+        resource. It shows the subject existed unchanged by the witnesses'
+        time; current status (withdrawal, supersession) comes from the API.
+      required: [v, entry, inclusion, checkpoint, witnesses, notice]
+      properties:
+        v: { type: integer, const: 1 }
+        subject:
+          type: object
+          required: [kind, id, file_sha256]
+          properties:
+            kind: { type: string, examples: [source_snapshot, report] }
+            id: { type: string, format: uuid }
+            version: { type: integer }
+            file_sha256: { $ref: "#/components/schemas/Sha256Hex" }
+        payload:
+          type: object
+          description: The RFC 8785 canonical, non-personal business row the entry hashed (includes contentSha256)
+          additionalProperties: true
+        entry:
+          type: object
+          required: [seq, recorded_at, entity_type, entity_id, event, payload_sha256, prev_hash, entry_hash]
+          properties:
+            seq: { type: integer, format: int64 }
+            recorded_at: { type: string, format: date-time }
+            entity_type: { type: string }
+            entity_id: { type: string, format: uuid }
+            event: { type: string }
+            payload_sha256: { $ref: "#/components/schemas/Sha256Hex" }
+            prev_hash: { $ref: "#/components/schemas/Sha256Hex" }
+            entry_hash: { $ref: "#/components/schemas/Sha256Hex" }
+        inclusion:
+          type: object
+          required: [leaf_index, tree_size, audit_path]
+          properties:
+            leaf_index: { type: integer }
+            tree_size: { type: integer }
+            audit_path: { type: array, items: { $ref: "#/components/schemas/Sha256Hex" } }
+        checkpoint:
+          type: object
+          required: [body, hash, sig]
+          properties:
+            body:
+              type: object
+              description: "The signed body, byte-exact RFC 8785: {v, log_id, from_seq, to_seq, head_hash, merkle_root, entry_count, prev_checkpoint_hash, issued_at}"
+              additionalProperties: true
+            hash: { $ref: "#/components/schemas/Sha256Hex" }
+            sig:
+              type: object
+              required: [alg, key_id, value]
+              properties:
+                alg: { type: string, const: ES256 }
+                key_id: { type: string }
+                value: { type: string, contentEncoding: base64 }
+        witnesses:
+          type: array
+          items:
+            type: object
+            required: [type]
+            properties:
+              type: { type: string, enum: [rfc3161, evm, fabric, simulated] }
+              tsa: { type: string }
+              gen_time: { type: string, format: date-time }
+              token_der_b64: { type: string, contentEncoding: base64, description: DER TimeStampResp }
+              chain_id: { type: integer, format: int64 }
+              contract: { type: string }
+              tx_hash: { type: string }
+              block_number: { type: integer, format: int64 }
+              log_index: { type: integer }
+              submitter: { type: string }
+              ref: { type: string }
+        notice: { type: string }
 
 paths:
   # ================================================================ public
@@ -1879,6 +2007,29 @@ paths:
             image/png: { schema: { type: string, format: binary } }
             image/tiff: { schema: { type: string, format: binary } }
         "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "500": { $ref: "#/components/responses/ServerError" }
+
+  /documents/{id}/proof:
+    get:
+      tags: [documents]
+      operationId: getDocumentProof
+      summary: The portable proof bundle of a document the caller may open
+      description: |
+        Checkable offline, without trusting us: `ledgerctl verify-proof
+        bundle.json --file <document> --keys ledger-keys.json`. Only for
+        callers who may open the document (403 otherwise); 404
+        `not_anchored` until a witness has confirmed its checkpoint.
+      parameters:
+        - { $ref: "#/components/parameters/Id" }
+      responses:
+        "200":
+          description: Bundle
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProofBundle" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }

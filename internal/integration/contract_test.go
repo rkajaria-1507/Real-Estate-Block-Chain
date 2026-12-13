@@ -109,7 +109,7 @@ type call struct {
 }
 
 // do performs the call; path is relative to /api/v1 unless it starts with
-// "/internal" or "/healthz".
+// "/internal", "/healthz" or "/.well-known".
 func (cl *client) do(x call) (*http.Response, []byte) {
 	cl.t.Helper()
 	var body []byte
@@ -127,7 +127,8 @@ func (cl *client) do(x call) (*http.Response, []byte) {
 		}
 		ct = "application/json"
 	}
-	api := !strings.HasPrefix(x.path, "/internal") && !strings.HasPrefix(x.path, "/healthz")
+	api := !strings.HasPrefix(x.path, "/internal") && !strings.HasPrefix(x.path, "/healthz") &&
+		!strings.HasPrefix(x.path, "/.well-known")
 	u := cl.base + x.path
 	if api {
 		u = cl.base + "/api/v1" + x.path

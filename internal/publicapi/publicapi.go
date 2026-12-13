@@ -23,11 +23,28 @@ var sha256Hex = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
 // CheckResult is the answer to a fingerprint check.
 type CheckResult struct {
-	SHA256          string        `json:"sha256"`
-	Found           bool          `json:"found"`
-	FirstRecordedAt *time.Time    `json:"firstRecordedAt"`
-	EntrySeq        *int64        `json:"entrySeq"`
-	Anchoring       *proof.Status `json:"anchoring"`
+	SHA256          string     `json:"sha256"`
+	Found           bool       `json:"found"`
+	FirstRecordedAt *time.Time `json:"firstRecordedAt"`
+	EntrySeq        *int64     `json:"entrySeq"`
+	Anchoring       *Anchoring `json:"anchoring"`
+}
+
+// Anchoring is the public view of a checkpoint: its hash and the witness
+// references anyone can look up (a Base transaction, a TSA serial). Unlike
+// the staff view it omits the Merkle root and head hash: entry and leaf
+// hashes are never published (anchoring spec s5, privacy).
+type Anchoring struct {
+	Status     string            `json:"status"` // pending | anchored
+	Checkpoint *PublicCheckpoint `json:"checkpoint"`
+}
+
+// PublicCheckpoint identifies a signed checkpoint.
+type PublicCheckpoint struct {
+	CheckpointHash string          `json:"checkpointHash"`
+	KeyID          string          `json:"keyId"`
+	IssuedAt       time.Time       `json:"issuedAt"`
+	Witnesses      []proof.Witness `json:"witnesses"`
 }
 
 // Check looks up the earliest ledger entry that recorded a stored document
@@ -58,7 +75,11 @@ func Check(ctx context.Context, q db.DBTX, sum string) (CheckResult, error) {
 	if err != nil {
 		return out, err
 	}
-	out.Found, out.FirstRecordedAt, out.EntrySeq, out.Anchoring = true, &at, &seq, &st
+	pub := &Anchoring{Status: st.Status}
+	if c := st.Checkpoint; c != nil {
+		pub.Checkpoint = &PublicCheckpoint{CheckpointHash: c.CheckpointHash, KeyID: c.KeyID, IssuedAt: c.IssuedAt, Witnesses: c.Witnesses}
+	}
+	out.Found, out.FirstRecordedAt, out.EntrySeq, out.Anchoring = true, &at, &seq, pub
 	return out, nil
 }
 

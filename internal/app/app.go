@@ -13,7 +13,6 @@ import (
 	"github.com/rkajaria-1507/real-estate-block-chain/internal/auth"
 	"github.com/rkajaria-1507/real-estate-block-chain/internal/billing"
 	"github.com/rkajaria-1507/real-estate-block-chain/internal/blob"
-	"github.com/rkajaria-1507/real-estate-block-chain/internal/chain"
 	"github.com/rkajaria-1507/real-estate-block-chain/internal/dashboard"
 	"github.com/rkajaria-1507/real-estate-block-chain/internal/documents"
 	"github.com/rkajaria-1507/real-estate-block-chain/internal/iam"
@@ -42,6 +41,8 @@ type App struct {
 	Review     *review.Service
 	Search     *searchreq.Service
 	Dashboard  *dashboard.Service
+
+	anchoring anchoring // lazily built signer and witnesses (anchor.go)
 }
 
 // New opens the database (migrating if configured) and builds services.
@@ -145,33 +146,7 @@ func NewWithPool(cfg config.Config, log *slog.Logger, pool *pgxpool.Pool) (*App,
 }
 
 // Close releases resources.
-func (a *App) Close() { a.Pool.Close() }
-
-// Anchorer builds the configured anchoring backend; nil means anchoring is off.
-func (a *App) Anchorer() (chain.Anchorer, func(), error) {
-	switch a.Cfg.AnchorBackend {
-	case "none":
-		return nil, func() {}, nil
-	case "simulated":
-		return chain.NewSimulated(), func() {}, nil
-	case "fabric":
-		f, err := chain.NewFabric(a.Cfg.Fabric)
-		if err != nil {
-			return nil, nil, err
-		}
-		return f, f.Close, nil
-	}
-	return nil, nil, fmt.Errorf("unknown anchor backend %q", a.Cfg.AnchorBackend)
-}
-
-// AnchorWorker builds the anchoring worker, or nil when anchoring is off.
-func (a *App) AnchorWorker() (*chain.Worker, func(), error) {
-	anc, closeFn, err := a.Anchorer()
-	if err != nil || anc == nil {
-		return nil, closeFn, err
-	}
-	w := chain.NewWorker(a.Pool, anc, chain.WorkerOptions{
-		State: a.Cfg.Fabric.StateCode, BatchMax: a.Cfg.AnchorBatchMax, MaxWait: a.Cfg.AnchorMaxWait, Interval: a.Cfg.AnchorInterval,
-	}, a.Log)
-	return w, closeFn, nil
+func (a *App) Close() {
+	a.closeAnchoring()
+	a.Pool.Close()
 }
