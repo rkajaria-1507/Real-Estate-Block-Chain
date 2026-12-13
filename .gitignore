@@ -16,3 +16,5 @@ vendor/
 # Local runtime data
 var/
 chaincode/recordanchor/recordanchor
+!web/.env.production
+!web/.env.development
