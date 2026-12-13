@@ -1,0 +1,11 @@
+# Code owners are requested for review automatically. The ruleset does not yet
+# require their approval (solo developer: GitHub forbids approving your own PR).
+# Turn on "require review from code owners" once a second engineer joins.
+*                       @rkajaria-1507
+
+# Changes that alter how code reaches production or how data is stored.
+/.github/               @rkajaria-1507
+/db/migrations/         @rkajaria-1507
+/chaincode/             @rkajaria-1507
+/vercel.json            @rkajaria-1507
+/web/vercel.json        @rkajaria-1507
