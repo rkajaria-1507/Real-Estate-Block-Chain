@@ -1,0 +1,28 @@
+import type { ReactNode } from 'react';
+import { cn } from './cn';
+
+export type TitlePart = { label: string; value: ReactNode };
+
+/**
+ * A property's identity the way the registers write it:
+ * Mouza · JL No · Khatian · Dag for land, Ward · Holding · Premises for a flat.
+ */
+export function TitleBlock({ parts, className, compact }: { parts: TitlePart[]; className?: string; compact?: boolean }) {
+  if (!parts.length) return null;
+  return (
+    <dl
+      className={cn(
+        'inline-grid grid-flow-col auto-cols-max overflow-x-auto rounded-md border border-rule bg-card-2 font-mono',
+        compact ? 'text-[0.75rem]' : 'text-[0.8125rem]',
+        className,
+      )}
+    >
+      {parts.map((p, i) => (
+        <div key={i} className={cn('border-rule px-3', compact ? 'py-1' : 'py-1.5', i > 0 && 'border-l')}>
+          <dt className="text-[0.625rem] tracking-[0.1em] text-ink-muted uppercase">{p.label}</dt>
+          <dd className="text-ink tabular">{p.value}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
