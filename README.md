@@ -6,9 +6,9 @@ The system collects the public records a lender's legal team already pulls for a
 property (registered deed, record of rights, municipal assessment and mutation,
 charge registry, litigation), compares them, and issues a **mismatch report**
 that states what each source said and when. Every piece of evidence and every
-issued report is fingerprinted into an append-only hash chain and anchored on a
-permissioned blockchain (Hyperledger Fabric), so anyone can later prove a report
-was not altered.
+issued report is fingerprinted into an append-only hash chain; signed
+checkpoints of that chain are witnessed by an RFC 3161 timestamp and anchored
+on Base (ADR 0012), so anyone can later prove a report was not altered.
 
 It is **not** a land registry and never claims a title is "verified". A report
 says "matched source X on date Y", nothing more.
@@ -52,8 +52,9 @@ Seeded data: a flat (4B, "Sample Heights", Ward 999) and a rural plot (mouza
 |---|---|
 | `db/migrations` | Schema in 8 goose migrations. Invariants live in the database: state machines, immutability triggers, exclusion constraints, the hash chain |
 | `internal/ledger` | Append-only SHA-256 hash chain (single writer via `ledger.append()`), RFC 6962 Merkle batches, verification in Go and in SQL |
-| `internal/chain` | Anchoring worker. Backends: `none`, `simulated` (default), `fabric` (Gateway SDK) |
-| `chaincode/recordanchor` | Fabric chaincode (own Go module) that stores batch roots, write-once |
+| `internal/chain` | Signed checkpoints and their witnesses: `rfc3161` (`chain/tsa`), `evm` on Base (`chain/evm`), `simulated` (development default), `fabric` (optional, off the launch path) |
+| `contracts/` | `CheckpointAnchor` Solidity contract, pinned build and Base Sepolia deploy steps |
+| `chaincode/recordanchor` | Fabric chaincode (own Go module), kept for a later consortium witness |
 | `internal/billing` | Pricing behind a `Policy` interface. Only `free` is active; see ADR 0006 |
 | `internal/{property,documents,review,searchreq,auth}` | Domain services |
 | `internal/web` | Portal: server-rendered Go templates, no JavaScript |
@@ -66,7 +67,7 @@ Settings that change behaviour (`deploy/compose/app.env` lists them all):
 |---|---|---|
 | `DOCUMENT_SHARING` | `off` | `catalog` lets platform-sourced records be reused across customers |
 | `BILLING_POLICY` | `free` | Which pricing strategy quotes and charges |
-| `ANCHOR_BACKEND` | `simulated` | `fabric` needs a network (see `deploy/fabric`) |
+| `ANCHOR_WITNESSES` | `simulated` | Comma list of `rfc3161`, `evm`, `fabric`, `simulated`, or `none`; see `deploy/vercel/README.md` |
 | `REVIEW_SLA` / `SEARCH_SLA` | 7 days / 14 days | Due dates in the queues |
 
 ## Tests
@@ -87,6 +88,6 @@ which cannot update or delete ledger rows. Locally it connects as the owner.
 | [Plan](docs/00-plan.md) | What we are building, in what order, and how we know it worked |
 | [Architecture](docs/01-architecture.md) | Components, data flow, deployment, scaling path |
 | [Domain model](docs/02-domain-model.md) | Entities, ERD, invariants, West Bengal identifiers |
-| [Ledger and blockchain](docs/03-ledger-and-blockchain.md) | Hash chain, Fabric network, chaincode data model |
+| [Ledger and blockchain](docs/03-ledger-and-blockchain.md) | Hash chain, signed checkpoints, RFC 3161 and Base witnesses, proof bundles |
 | [Data protection](docs/04-data-protection.md) | DPDP Act, no Aadhaar, erasure, report wording |
 | [ADRs](docs/adr/) | Decisions and the alternatives we rejected |

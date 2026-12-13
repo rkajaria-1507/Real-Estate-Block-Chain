@@ -1,8 +1,9 @@
 # Anchoring on a real Fabric network
 
-The prototype runs with `ANCHOR_BACKEND=simulated`, which validates batches the
-same way the chaincode does but proves nothing (the UI says so). To anchor on
-Hyperledger Fabric instead:
+Fabric is **not on the launch path** (ADR 0012): production witnesses each
+signed checkpoint with RFC 3161 and Base. The adapter stays for a later
+consortium, when a second organisation runs a peer. Fabric then becomes an
+additional witness of the same checkpoints:
 
 > Status: the chaincode's rules are unit-tested (`make chaincode-test`) and the
 > Gateway client compiles against fabric-gateway v1.13, but this end-to-end
@@ -29,7 +30,7 @@ Hyperledger Fabric instead:
    `organizations/` folder):
 
    ```sh
-   ANCHOR_BACKEND=fabric
+   ANCHOR_WITNESSES=fabric          # or rfc3161,evm,fabric
    FABRIC_PEER_ENDPOINT=localhost:7051
    FABRIC_GATEWAY_PEER=peer0.org1.example.com
    FABRIC_TLS_CERT=.../peerOrganizations/org1.example.com/peers/peer0.org1.example.com/tls/ca.crt

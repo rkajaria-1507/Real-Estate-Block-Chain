@@ -135,7 +135,8 @@ func (a *App) cronVerify(w http.ResponseWriter, r *http.Request) {
 	status := http.StatusOK
 	if !rep.Intact {
 		a.Log.Error("integrity check failed", "go_first_bad", rep.Go.FirstBadSeq, "sql_first_bad", rep.SQL.FirstBadSeq,
-			"snapshots_mismatched", len(rep.Snapshots.Mismatched))
+			"snapshots_mismatched", len(rep.Snapshots.Mismatched),
+			"checkpoint_first_bad", rep.Checkpoints.FirstBadFromSeq, "checkpoint_reason", rep.Checkpoints.Reason, "alert", true)
 		status = http.StatusInternalServerError
 	}
 	httpx.WriteJSON(w, status, rep)

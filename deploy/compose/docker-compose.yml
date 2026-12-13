@@ -2,9 +2,9 @@
 #   docker compose -f deploy/compose/docker-compose.yml up --build
 #   open http://localhost:8080  (logins are printed by the seed service)
 #
-# Fabric is not started here: ANCHOR_BACKEND=simulated stands in for it and
-# the UI labels it as such. See deploy/fabric/README.md to anchor on a real
-# Fabric test network.
+# No external witness runs here: ANCHOR_WITNESSES=simulated stands in for
+# RFC 3161 and Base, and the UI labels it as such. deploy/vercel/README.md
+# lists the settings for the real witnesses (ADR 0012).
 name: wb-records
 
 services:

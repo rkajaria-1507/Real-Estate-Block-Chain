@@ -3,6 +3,7 @@
 - Status: Accepted (13 Dec 2026), from the blockchain research thread
 - Spec: [docs/research/anchoring-spec.md](../research/anchoring-spec.md)
 - Amends: ADR 0002 (Fabric is no longer on the launch path)
+- Implemented and decided in full by [ADR 0012](0012-anchor-on-base-with-rfc3161.md), which supersedes ADR 0002
 
 ## Decision
 
@@ -28,6 +29,6 @@ organisation running a node to add anything over a public chain.
 ## Consequences
 
 - New tables `ledger.checkpoint`, `ledger.witness`; `ledger.anchor` is
-  migrated and retired.
+  kept read-only and retired (migration 00020).
 - Mainnet deployment needs a funded hot wallet, a hardware-wallet admin and a
   contract review (launch gate).

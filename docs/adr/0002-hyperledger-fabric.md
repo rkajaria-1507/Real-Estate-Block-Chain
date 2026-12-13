@@ -1,6 +1,6 @@
 # ADR 0002: Hyperledger Fabric as the blockchain, used as an anchor
 
-- Status: Accepted (6 Dec 2026, Raghav)
+- Status: Superseded by [ADR 0012](0012-anchor-on-base-with-rfc3161.md) (13 Dec 2026); accepted 6 Dec 2026, Raghav
 - Deciders: Raghav
 
 ## Context
