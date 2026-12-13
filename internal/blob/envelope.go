@@ -57,7 +57,7 @@ func (e *envelope) sealObject(ctx context.Context, key string, r io.Reader, maxB
 	}
 	media := sniff(plain)
 	if !AllowedMediaTypes[media] {
-		return nil, Stored{}, apperr.Invalid("only PDF, JPEG and PNG files are accepted")
+		return nil, Stored{}, apperr.Invalid("only PDF, JPEG, PNG and TIFF files are accepted").WithCode("upload_type_not_allowed")
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, Stored{}, err
@@ -154,4 +154,52 @@ func open(a cipher.AEAD, sealed, ad []byte) ([]byte, error) {
 		return nil, errors.New("blob: ciphertext too short")
 	}
 	return a.Open(nil, sealed[:a.NonceSize()], sealed[a.NonceSize():], ad)
+}
+
+// Sealer encrypts opaque byte strings (upload parts) with the same envelope
+// as stored objects: a fresh data key per message, wrapped by the master key,
+// with a caller-chosen binding string as additional data so a sealed value
+// cannot be moved to another slot unnoticed.
+type Sealer struct{ env *envelope }
+
+// NewSealer builds a sealer.
+func NewSealer(masterKey []byte, kid string) (*Sealer, error) {
+	env, err := newEnvelope(masterKey, kid)
+	if err != nil {
+		return nil, err
+	}
+	return &Sealer{env: env}, nil
+}
+
+// Seal encrypts plain, bound to binding.
+func (s *Sealer) Seal(binding string, plain []byte) ([]byte, error) {
+	dataKey := make([]byte, 32)
+	if _, err := rand.Read(dataKey); err != nil {
+		return nil, err
+	}
+	wrapped, err := seal(s.env.master, dataKey, []byte(binding))
+	if err != nil {
+		return nil, err
+	}
+	dk, err := newGCM(dataKey)
+	if err != nil {
+		return nil, err
+	}
+	body, err := seal(dk, plain, []byte(binding))
+	if err != nil {
+		return nil, err
+	}
+	var buf bytes.Buffer
+	buf.Write(magic)
+	_ = binary.Write(&buf, binary.BigEndian, uint16(len(s.env.kid)))
+	buf.WriteString(s.env.kid)
+	_ = binary.Write(&buf, binary.BigEndian, uint16(len(wrapped)))
+	buf.Write(wrapped)
+	buf.Write(body)
+	return buf.Bytes(), nil
+}
+
+// Open decrypts a value sealed with the same binding.
+func (s *Sealer) Open(binding string, sealed []byte) ([]byte, error) {
+	return s.env.openObject(binding, sealed)
 }

@@ -62,12 +62,17 @@ func NewFSStore(dir string, masterKey []byte, kid string) (*FSStore, error) {
 	return &FSStore{dir: dir, env: env}, nil
 }
 
-// AllowedMediaTypes are the document types the portal accepts.
+// AllowedMediaTypes are the document types the platform accepts (scanned
+// deeds arrive as PDF, JPEG, PNG or TIFF).
 var AllowedMediaTypes = map[string]bool{
 	"application/pdf": true,
 	"image/jpeg":      true,
 	"image/png":       true,
+	"image/tiff":      true,
 }
+
+// Sniff decides the media type of a document from its first bytes.
+func Sniff(b []byte) string { return sniff(b) }
 
 func (s *FSStore) path(key string) (string, error) {
 	if !keyPattern.MatchString(key) {
@@ -77,8 +82,8 @@ func (s *FSStore) path(key string) (string, error) {
 }
 
 // Put implements Store. The whole object is held in memory; uploads are
-// capped (MAX_UPLOAD_BYTES, 20 MB default) so this is bounded. Switch to
-// chunked encryption before raising the cap substantially.
+// capped (25 MB, ADR 0009) so this is bounded. Switch to chunked
+// encryption before raising the cap substantially.
 func (s *FSStore) Put(ctx context.Context, key string, r io.Reader, maxBytes int64) (Stored, error) {
 	p, err := s.path(key)
 	if err != nil {
