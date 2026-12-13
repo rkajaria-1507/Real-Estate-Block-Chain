@@ -49,13 +49,10 @@ func main() {
 		t := time.NewTicker(time.Hour)
 		defer t.Stop()
 		for {
-			if n, err := a.SweepOrphans(gctx, 24*time.Hour); err != nil {
-				log.Warn("sweeper", "err", err)
-			} else if n > 0 {
-				log.Info("sweeper removed orphaned objects", "count", n)
-			}
-			if _, err := a.Auth.PurgeExpiredSessions(gctx); err != nil {
-				log.Warn("session purge", "err", err)
+			if res, err := a.Sweep(gctx); err != nil {
+				log.Warn("sweep", "err", err)
+			} else {
+				log.Info("sweep", "result", res)
 			}
 			select {
 			case <-gctx.Done():

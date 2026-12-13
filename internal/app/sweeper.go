@@ -19,7 +19,8 @@ func (a *App) SweepOrphans(ctx context.Context, minAge time.Duration) (int, erro
 		var referenced bool
 		if err := a.Pool.QueryRow(ctx, `
 			SELECT EXISTS (SELECT 1 FROM registry.source_snapshot WHERE object_key = $1)
-			    OR EXISTS (SELECT 1 FROM portal.submission_file WHERE object_key = $1)`, key).Scan(&referenced); err != nil {
+			    OR EXISTS (SELECT 1 FROM portal.submission_file WHERE object_key = $1)
+			    OR EXISTS (SELECT 1 FROM blobstore.upload WHERE object_key = $1)`, key).Scan(&referenced); err != nil {
 			return err
 		}
 		if referenced {

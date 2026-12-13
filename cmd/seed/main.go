@@ -1,5 +1,5 @@
-// Command seed loads fictional demo data (see internal/seed). Refuses to run
-// in production unless SEED_PASSWORD is set explicitly.
+// Command seed loads fictional demo data (see internal/seed). It refuses to
+// run when APP_ENV=production.
 package main
 
 import (
@@ -20,13 +20,9 @@ func main() {
 		log.Error("invalid configuration", "err", err)
 		os.Exit(2)
 	}
-	password := os.Getenv("SEED_PASSWORD")
-	if password == "" {
-		if cfg.IsProduction() {
-			log.Error("set SEED_PASSWORD to seed a production database (better: do not)")
-			os.Exit(2)
-		}
-		password = "demo-password-2026"
+	if cfg.IsProduction() {
+		log.Error(seed.ErrProduction.Error())
+		os.Exit(2)
 	}
 	ctx := context.Background()
 	a, err := app.New(ctx, cfg, log)
@@ -35,7 +31,7 @@ func main() {
 		os.Exit(1)
 	}
 	defer a.Close()
-	done, err := seed.Run(ctx, a, password)
+	done, err := seed.Run(ctx, a)
 	if err != nil {
 		log.Error("seed failed", "err", err)
 		os.Exit(1)
@@ -44,8 +40,9 @@ func main() {
 		fmt.Println("Database already has a platform organisation; nothing seeded.")
 		return
 	}
-	fmt.Println("Seeded fictional demo data. Log in with any of these (password:", password+"):")
+	fmt.Println("Seeded fictional demo data. Members (placeholder identity-provider subjects):")
 	for _, u := range seed.Users {
-		fmt.Printf("  %-24s %s\n", u.Email, u.Role)
+		fmt.Printf("  %-22s %-18s %s\n", u.Subject, u.Role, u.Org)
 	}
+	fmt.Println("To sign in as one, set its registry.actor.external_subject to your Supabase user id (see README).")
 }

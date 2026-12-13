@@ -1,13 +1,17 @@
 package app
 
 import (
+	"context"
 	"crypto/subtle"
-	"encoding/json"
 	"net/http"
 	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
+
+	"github.com/rkajaria-1507/real-estate-block-chain/internal/apperr"
+	"github.com/rkajaria-1507/real-estate-block-chain/internal/httpx"
+	"github.com/rkajaria-1507/real-estate-block-chain/internal/integrity"
 )
 
 // Scheduled jobs for hosts that cannot run a long-lived worker process
@@ -23,6 +27,7 @@ func (a *App) cronRoutes(r chi.Router) {
 	r.Use(a.requireCronSecret)
 	r.Get("/anchor", a.cronAnchor)
 	r.Get("/sweep", a.cronSweep)
+	r.Get("/verify", a.cronVerify)
 }
 
 func (a *App) requireCronSecret(next http.Handler) http.Handler {
@@ -43,7 +48,7 @@ func (a *App) cronAnchor(w http.ResponseWriter, r *http.Request) {
 	worker, closeFn, err := a.AnchorWorker()
 	if err != nil {
 		a.Log.Error("cron anchor: build worker", "err", err)
-		http.Error(w, "anchoring unavailable", http.StatusInternalServerError)
+		httpx.WriteProblem(w, r, err)
 		return
 	}
 	defer closeFn()
@@ -54,7 +59,7 @@ func (a *App) cronAnchor(w http.ResponseWriter, r *http.Request) {
 			n, err := worker.Tick(r.Context())
 			if err != nil {
 				a.Log.Error("cron anchor: tick", "err", err, "anchored", total)
-				http.Error(w, "anchoring failed; see logs", http.StatusBadGateway)
+				httpx.WriteProblem(w, r, apperr.New(apperr.KindUnavailable, "anchoring failed; see logs"))
 				return
 			}
 			if n == 0 {
@@ -64,22 +69,67 @@ func (a *App) cronAnchor(w http.ResponseWriter, r *http.Request) {
 			batches++
 		}
 	}
-	writeJSON(w, map[string]any{"backend": a.Cfg.AnchorBackend, "batches": batches, "entries": total})
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"backend": a.Cfg.AnchorBackend, "batches": batches, "entries": total})
 }
 
-// cronSweep removes stored objects no row references (see SweepOrphans).
+// cronSweep does the daily housekeeping: abandoned uploads, stored objects
+// no row references, expired rate-limit windows, invitation emails kept
+// past their use, and old declined or spam access requests.
 func (a *App) cronSweep(w http.ResponseWriter, r *http.Request) {
-	n, err := a.SweepOrphans(r.Context(), 24*time.Hour)
+	res, err := a.Sweep(r.Context())
 	if err != nil {
-		a.Log.Error("cron sweep", "err", err, "deleted", n)
-		http.Error(w, "sweep failed; see logs", http.StatusInternalServerError)
+		a.Log.Error("cron sweep", "err", err)
+		httpx.WriteProblem(w, r, err)
 		return
 	}
-	writeJSON(w, map[string]any{"deleted": n})
+	httpx.WriteJSON(w, http.StatusOK, res)
 }
 
-func writeJSON(w http.ResponseWriter, v any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("Cache-Control", "no-store")
-	_ = json.NewEncoder(w).Encode(v)
+// SweepResult counts what a sweep removed.
+type SweepResult struct {
+	Uploads          int   `json:"uploads"`
+	Objects          int   `json:"objects"`
+	RateLimitWindows int64 `json:"rateLimitWindows"`
+	InvitationEmails int64 `json:"invitationEmails"`
+	AccessRequests   int64 `json:"accessRequests"`
+}
+
+// Sweep runs every housekeeping step; the first failure stops it, and the
+// next run picks up the rest (every step is idempotent).
+func (a *App) Sweep(ctx context.Context) (SweepResult, error) {
+	var res SweepResult
+	var err error
+	if res.Uploads, err = a.Uploads.Sweep(ctx); err != nil {
+		return res, err
+	}
+	if res.Objects, err = a.SweepOrphans(ctx, 24*time.Hour); err != nil {
+		return res, err
+	}
+	if res.RateLimitWindows, err = a.Limiter.Cleanup(ctx); err != nil {
+		return res, err
+	}
+	if res.InvitationEmails, err = a.IAM.ScrubLapsedInvitations(ctx); err != nil {
+		return res, err
+	}
+	res.AccessRequests, err = a.IAM.PurgeAccessRequests(ctx)
+	return res, err
+}
+
+// cronVerify is the nightly integrity check: the chain in Go and SQL and
+// every document row re-hashed against the ledger. A failed check answers
+// 500 so the scheduler's failure alerting fires.
+func (a *App) cronVerify(w http.ResponseWriter, r *http.Request) {
+	rep, err := integrity.Run(r.Context(), a.Pool)
+	if err != nil {
+		a.Log.Error("cron verify", "err", err)
+		httpx.WriteProblem(w, r, err)
+		return
+	}
+	status := http.StatusOK
+	if !rep.Intact {
+		a.Log.Error("integrity check failed", "go_first_bad", rep.Go.FirstBadSeq, "sql_first_bad", rep.SQL.FirstBadSeq,
+			"snapshots_mismatched", len(rep.Snapshots.Mismatched))
+		status = http.StatusInternalServerError
+	}
+	httpx.WriteJSON(w, status, rep)
 }
