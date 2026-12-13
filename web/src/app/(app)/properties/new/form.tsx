@@ -68,7 +68,7 @@ export function AddPropertyForm({ localities: initial, schemes }: { localities: 
           hint="Only places we have reference data for are listed. If yours is missing, raise a search request instead."
         >
           {(p) => (
-            <Select {...p} defaultValue={v.localityId ?? ''} required key={kind}>
+            <Select key={kind} {...p} defaultValue={v.localityId ?? ''} required>
               <option value="" disabled>
                 {shownLocalities.length ? 'Choose one' : 'None found, search below'}
               </option>
@@ -106,7 +106,7 @@ export function AddPropertyForm({ localities: initial, schemes }: { localities: 
       <div className="grid gap-5 md:grid-cols-[1fr_1.2fr]">
         <Field label="Register identifier" name="identifierScheme" optional error={f.identifierScheme}>
           {(p) => (
-            <Select {...p} defaultValue={v.identifierScheme ?? ''} key={`s-${kind}`}>
+            <Select key={`s-${kind}`} {...p} defaultValue={v.identifierScheme ?? ''}>
               <option value="">None yet</option>
               {shownSchemes.map((s) => (
                 <option key={s.code} value={s.code}>

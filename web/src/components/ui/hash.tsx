@@ -44,10 +44,11 @@ export function Hash({
             <button
               type="button"
               onClick={copy ? onCopy : undefined}
-              aria-label={`${label}: ${value}${copy ? '. Activate to copy.' : ''}`}
               className="group inline-flex max-w-full items-center gap-1 rounded-sm bg-card-2 px-1 py-0.5 text-left hover:bg-brand-tint"
             >
+              <span className="sr-only">{label}: </span>
               <code className="truncate font-mono text-[0.8125rem] text-ink">{short}</code>
+              <span className="sr-only">{`, full value ${value}${copy ? '. Activate to copy.' : ''}`}</span>
               {copy ? (
                 <span aria-hidden="true" className="text-ink-muted group-hover:text-brand">
                   {copied ? <Check size={13} /> : <Copy size={13} />}

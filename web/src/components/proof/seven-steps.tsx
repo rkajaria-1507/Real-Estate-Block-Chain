@@ -33,7 +33,7 @@ export function SevenSteps({ compact }: { compact?: boolean }) {
 export function CliBlock() {
   return (
     <div className="space-y-2">
-      <pre className="overflow-x-auto rounded-md border border-rule bg-ink p-4 font-mono text-[0.75rem] leading-relaxed text-paper">
+      <pre className="rounded-md break-all whitespace-pre-wrap border border-rule bg-ink p-4 font-mono text-[0.75rem] leading-relaxed text-paper">
         <code>{PROOF_CLI}</code>
       </pre>
       <p className="text-[0.8125rem] text-ink-muted">

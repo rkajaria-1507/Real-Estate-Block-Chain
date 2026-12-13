@@ -19,10 +19,10 @@ export function UserMenu({ name, email, canManageOrg }: { name: string; email: s
       <form ref={formRef} action="/auth/sign-out" method="post" className="hidden" />
       <DropdownMenu.Root>
         <DropdownMenu.Trigger
-          aria-label={`Account menu for ${name}`}
           className="inline-flex size-9 items-center justify-center rounded-full border border-rule-strong bg-card font-mono text-xs font-medium text-ink hover:border-ink-muted"
         >
-          {initials || '·'}
+          <span aria-hidden="true">{initials || '·'}</span>
+          <span className="sr-only">Account menu for {name}</span>
         </DropdownMenu.Trigger>
         <DropdownMenu.Portal>
           <DropdownMenu.Content align="end" sideOffset={8} className="z-50 min-w-56 rounded-md border border-rule bg-card p-1 shadow-lg">
