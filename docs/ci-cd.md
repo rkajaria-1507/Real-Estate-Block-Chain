@@ -50,7 +50,7 @@ change if an aggregator is renamed.
 | `Security` (`security.yml`) | PR, push to main, every Monday | `codeql` (Go, TS/JS, Actions; security-extended), `dependency-review` (blocks high/critical CVEs and AGPL/SSPL licences), `govulncheck`, `osv-scanner` (all lockfiles), `gitleaks` (PR commits; full history on main), `zizmor` (workflow security) → `security-ok` |
 | `PR` (`pr.yml`) | PR | `pr-title` |
 | `Deploy smoke test` (`deploy-smoke.yml`) | Every Vercel deployment | Calls `/healthz` (API) or `/` (web) on the deployed URL |
-| Dependabot (`dependabot.yml`) | Weekly, Monday 09:00 IST | Grouped Go, npm, Actions and Docker updates |
+| Dependabot (`dependabot.yml`) | Weekly, Monday 09:00 IST, 7-day cooldown | Grouped Go, npm, Actions and Docker updates |
 
 ### Migration policy (enforced by `scripts/ci/check-migrations.sh`)
 
@@ -82,8 +82,11 @@ Vercel's GitHub integration does the deploying:
 
 - **Every PR branch** gets a preview deployment. Its URL is posted on the PR.
 - **Every push to `main`** (which means every merged PR) deploys to production.
-  The production branch must be set to `main` in each Vercel project under
-  Settings > Environments > Production > Branch Tracking.
+  The production branch should be `main` in each Vercel project (Settings >
+  Environments > Production > Branch Tracking). It is also enforced in code:
+  each `vercel.json` sets `"ignoreCommand": "bash scripts/ci/vercel-ignore.sh"`
+  (`bash ../scripts/ci/vercel-ignore.sh` from `web/`), which refuses a
+  production build from any branch other than `main`.
 - The Go API (`realestateblockchain`, repo root) and the Next.js frontend
   (`web/`) are separate Vercel projects linked to this same repo.
 
