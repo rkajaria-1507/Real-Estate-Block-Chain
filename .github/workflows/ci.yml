@@ -57,6 +57,24 @@ jobs:
       - run: go vet ./...
       - run: go test -race ./...
 
+  contracts:
+    # The Go bindings are generated from contracts/build; recompile the
+    # source with the pinned solc and fail if the ABI or bytecode differ.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: install solc 0.8.28 (checksum pinned)
+        run: |
+          curl -sSfL -o /tmp/solc https://github.com/ethereum/solidity/releases/download/v0.8.28/solc-static-linux
+          echo "9a0fb7e0db2c0641dbae1c5cc645dc686820c83af516226abb1c0a2f76636f25  /tmp/solc" | sha256sum -c -
+          chmod +x /tmp/solc
+      - name: compiled output matches the committed build
+        run: |
+          /tmp/solc --evm-version cancun --optimize --optimize-runs 200 --metadata-hash none \
+            --abi --bin -o /tmp/out contracts/CheckpointAnchor.sol
+          diff /tmp/out/CheckpointAnchor.abi contracts/build/CheckpointAnchor.abi
+          diff /tmp/out/CheckpointAnchor.bin contracts/build/CheckpointAnchor.bin
+
   image:
     runs-on: ubuntu-latest
     steps:
