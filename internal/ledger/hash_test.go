@@ -69,6 +69,15 @@ func TestPayloadHashCanonical(t *testing.T) {
 	if _, _, err := PayloadHash(map[string]any{"t": time.Now()}); err == nil {
 		t.Fatal("unsupported types must be rejected")
 	}
+	// RFC 8785: U+2028 stays literal (encoding/json escapes it) and keys sort
+	// by UTF-16 code units, so "\uE000" sorts after "\U0001F600".
+	_, b3, err := PayloadHash(map[string]any{"\uE000": "x", "\U0001F600": "a\u2028b"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "{\"\U0001F600\":\"a\u2028b\",\"\uE000\":\"x\"}"; string(b3) != want {
+		t.Fatalf("canonical form = %q, want %q", b3, want)
+	}
 }
 
 func TestMerkleProofsAllSizes(t *testing.T) {
