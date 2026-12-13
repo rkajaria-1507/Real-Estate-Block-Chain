@@ -14,7 +14,9 @@ import (
 	"github.com/rkajaria-1507/real-estate-block-chain/internal/apperr"
 	"github.com/rkajaria-1507/real-estate-block-chain/internal/auth"
 	"github.com/rkajaria-1507/real-estate-block-chain/internal/documents"
+	"github.com/rkajaria-1507/real-estate-block-chain/internal/page"
 	"github.com/rkajaria-1507/real-estate-block-chain/internal/platform/config"
+	"github.com/rkajaria-1507/real-estate-block-chain/internal/platform/dates"
 	"github.com/rkajaria-1507/real-estate-block-chain/internal/property"
 	"github.com/rkajaria-1507/real-estate-block-chain/internal/review"
 	"github.com/rkajaria-1507/real-estate-block-chain/internal/searchreq"
@@ -49,6 +51,8 @@ func setup(t *testing.T, mutate ...func(*config.Config)) *world {
 
 func kindOf(err error) apperr.Kind { return apperr.KindOf(err) }
 
+var firstPage = page.Params{Limit: 100}
+
 func (w *world) flat(t *testing.T, p *auth.Principal, assessee string) uuid.UUID {
 	t.Helper()
 	res, err := w.a.Properties.Create(context.Background(), p, property.CreateInput{
@@ -70,13 +74,22 @@ func (w *world) sourced(t *testing.T, unit uuid.UUID, requester *auth.Principal,
 	if err := w.a.Search.StartSourcing(ctx, w.sourcer, req, unit, "certified_copy"); err != nil {
 		t.Fatal(err)
 	}
-	d, _ := time.Parse(time.DateOnly, asOf)
-	id, err := w.a.Documents.IngestSourced(ctx, w.sourcer, documents.SourcedInput{
-		PropertyUnitID: unit, SourceSystem: system, Title: "Doc " + tag, RetrievalMethod: "certified_copy",
-		SourceRecordRef: ref, RecordAsOf: d, SearchRequestID: &req, Body: bytes.NewReader(testutil.PDF(tag)),
+	d, _ := dates.Parse(asOf)
+	upl := testutil.Upload(t, w.a, w.sourcer, tag+".pdf", testutil.PDF(tag))
+	id, isNew, err := w.a.Documents.IngestSourced(ctx, w.sourcer, documents.SourcedInput{
+		PropertyUnitID: unit, UploadID: upl, SourceSystem: system, Title: "Doc " + tag, RetrievalMethod: "certified_copy",
+		SourceRecordRef: ref, RecordAsOf: d, SearchRequestID: &req,
 	})
-	if err != nil {
-		t.Fatal(err)
+	if err != nil || !isNew {
+		t.Fatal(err, isNew)
+	}
+	// Repeating the call (a retried request) returns the same document.
+	again, isNew, err := w.a.Documents.IngestSourced(ctx, w.sourcer, documents.SourcedInput{
+		PropertyUnitID: unit, UploadID: upl, SourceSystem: system, Title: "Doc " + tag, RetrievalMethod: "certified_copy",
+		SourceRecordRef: ref, RecordAsOf: d, SearchRequestID: &req,
+	})
+	if err != nil || isNew || again != id {
+		t.Fatalf("retried ingest: id=%v new=%v err=%v", again, isNew, err)
 	}
 	if err := w.a.Search.Close(ctx, w.sourcer, req, "fulfilled", "", nil); err != nil {
 		t.Fatal(err)
@@ -163,7 +176,7 @@ func TestDocumentVisibilityAndUnlock(t *testing.T) {
 				t.Error(err)
 				return
 			}
-			entIDs <- e.ID
+			entIDs <- *e.ID
 		}(i)
 	}
 	wg.Wait()
@@ -207,7 +220,7 @@ func TestFreshnessUpdatesWaiting(t *testing.T) {
 	}
 	newer := w.sourced(t, unit, w.firm, "kmc_assessment", " 110999000003 ", "2026-10-01", "new")
 	d, _ := w.a.Documents.Get(ctx, w.firm, old)
-	if d.UpdatesWaiting != 1 || d.LatestAsOf.Format(time.DateOnly) != "2026-10-01" {
+	if d.UpdatesWaiting != 1 || d.LatestAsOf.String() != "2026-10-01" {
 		t.Fatalf("old copy: waiting=%d latest=%s", d.UpdatesWaiting, d.LatestAsOf)
 	}
 	if _, err := w.a.Documents.Unlock(ctx, w.firm, newer, "fresh-key-2"); err != nil {
@@ -245,22 +258,26 @@ func TestReviewFlow(t *testing.T) {
 	if err := w.a.Review.Submit(ctx, w.owner, sub, ""); kindOf(err) != apperr.KindInvalid {
 		t.Fatalf("submit without files: %v", err)
 	}
-	fid, err := w.a.Review.AddFile(ctx, w.owner, sub, "../../deed.pdf", bytes.NewReader(testutil.PDF("upload")))
-	if err != nil {
+	f, isNew, err := w.a.Review.AttachUpload(ctx, w.owner, sub, testutil.Upload(t, w.a, w.owner, "../../deed.pdf", testutil.PDF("upload")))
+	if err != nil || !isNew {
 		t.Fatal(err)
 	}
-	if _, err := w.a.Review.AddFile(ctx, w.other, sub, "x.pdf", bytes.NewReader(testutil.PDF("x"))); kindOf(err) != apperr.KindNotFound {
+	fid := f.ID
+	if f.Filename != "deed.pdf" {
+		t.Fatalf("filename should be cleaned, got %q", f.Filename)
+	}
+	if _, _, err := w.a.Review.AttachUpload(ctx, w.other, sub, testutil.Upload(t, w.a, w.other, "x.pdf", testutil.PDF("x"))); kindOf(err) != apperr.KindNotFound {
 		t.Fatalf("another org adding a file: %v", err)
 	}
 	if err := w.a.Review.Submit(ctx, w.owner, sub, ""); err != nil {
 		t.Fatal(err)
 	}
 	// Before acceptance there is no document anywhere (I21).
-	docs, _ := w.a.Documents.ForProperty(ctx, w.owner, unit)
-	if len(docs) != 0 {
+	docs, _ := w.a.Documents.ForProperty(ctx, w.owner, unit, firstPage)
+	if len(docs.Items) != 0 {
 		t.Fatal("uploads must not become documents before review")
 	}
-	if _, err := w.a.Review.AddFile(ctx, w.owner, sub, "late.pdf", bytes.NewReader(testutil.PDF("late"))); kindOf(err) != apperr.KindConflict {
+	if _, _, err := w.a.Review.AttachUpload(ctx, w.owner, sub, testutil.Upload(t, w.a, w.owner, "late.pdf", testutil.PDF("late"))); kindOf(err) != apperr.KindConflict {
 		t.Fatalf("adding files after submit: %v", err)
 	}
 	if err := w.a.Review.Claim(ctx, w.reviewer, sub); err != nil {
@@ -280,8 +297,8 @@ func TestReviewFlow(t *testing.T) {
 	if err := w.a.Review.Decide(ctx, w.reviewer, sub, accept); err != nil {
 		t.Fatal(err)
 	}
-	docs, err = w.a.Documents.ForProperty(ctx, w.owner, unit)
-	if err != nil || len(docs) != 1 || !docs[0].Owned || docs[0].Visibility != "private" || docs[0].SourceSystem != "customer_document" {
+	docs, err = w.a.Documents.ForProperty(ctx, w.owner, unit, firstPage)
+	if err != nil || len(docs.Items) != 1 || !docs.Items[0].Owned || docs.Items[0].Visibility != "private" || docs.Items[0].SourceSystem != "customer_document" {
 		t.Fatalf("accepted upload should be one private document owned by the uploader: %+v %v", docs, err)
 	}
 	// other customers who list the same flat do not see the owner's upload
@@ -289,7 +306,7 @@ func TestReviewFlow(t *testing.T) {
 		IdentifierCode: "kmc_assessee_no", IdentifierValue: "110999000005"}); err != nil {
 		t.Fatal(err)
 	}
-	if d, _ := w.a.Documents.ForProperty(ctx, w.other, unit); len(d) != 0 {
+	if d, _ := w.a.Documents.ForProperty(ctx, w.other, unit, firstPage); len(d.Items) != 0 {
 		t.Fatal("a customer's upload leaked to another organisation")
 	}
 	// the state machine guards transitions in the database too

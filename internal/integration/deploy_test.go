@@ -108,7 +108,7 @@ func TestCronEndpointsNeedTheSecret(t *testing.T) {
 	cfg := testutil.Config(t)
 	cfg.CronSecret = strings.Repeat("s", 40)
 	a := testutil.NewApp(t, cfg)
-	h := a.Handler(http.NotFoundHandler(), http.NotFoundHandler())
+	h := a.Handler(http.NotFoundHandler())
 	call := func(auth string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(http.MethodGet, "/internal/cron/anchor", nil)
 		if auth != "" {
