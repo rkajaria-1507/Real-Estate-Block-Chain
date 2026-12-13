@@ -10,11 +10,12 @@ package ledger
 import (
 	"crypto/sha256"
 	"encoding/binary"
-	"encoding/json"
 	"fmt"
 	"time"
 
 	"github.com/google/uuid"
+
+	"github.com/rkajaria-1507/real-estate-block-chain/internal/jcs"
 )
 
 // Entry is one row of ledger.entry.
@@ -68,39 +69,19 @@ func (e Entry) Recompute() ([32]byte, error) {
 	return ComputeHash(e.PrevHash, e.Seq, e.RecordedAt, e.EntityType, e.EntityID, e.Event, e.PayloadSHA256)
 }
 
-// PayloadHash returns the SHA-256 of the canonical JSON of v.
-//
-// Canonical here means: object keys sorted (encoding/json sorts map keys),
-// no insignificant whitespace, and no HTML escaping. For the value types we
-// put in payloads (strings, integers, booleans, nested maps) this output is
-// identical to RFC 8785 JCS. Floats are rejected because their formatting is
-// where Go and JCS differ.
+// PayloadHash returns the SHA-256 of the RFC 8785 (JCS) canonical JSON of v.
+// Floats are rejected: no payload needs them, and their canonical form is
+// where implementations most often disagree.
 func PayloadHash(v map[string]any) ([32]byte, []byte, error) {
 	if err := checkPayload(v); err != nil {
 		return [32]byte{}, nil, err
 	}
-	buf, err := marshalCanonical(v)
+	buf, err := jcs.Marshal(v)
 	if err != nil {
 		return [32]byte{}, nil, err
 	}
 	return sha256.Sum256(buf), buf, nil
 }
-
-func marshalCanonical(v any) ([]byte, error) {
-	var out []byte
-	w := &byteWriter{b: &out}
-	enc := json.NewEncoder(w)
-	enc.SetEscapeHTML(false)
-	if err := enc.Encode(v); err != nil {
-		return nil, err
-	}
-	// Encode appends a newline; strip it.
-	return out[:len(out)-1], nil
-}
-
-type byteWriter struct{ b *[]byte }
-
-func (w *byteWriter) Write(p []byte) (int, error) { *w.b = append(*w.b, p...); return len(p), nil }
 
 func checkPayload(v any) error {
 	switch t := v.(type) {
