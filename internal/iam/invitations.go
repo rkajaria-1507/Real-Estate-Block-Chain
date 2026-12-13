@@ -263,10 +263,27 @@ func (s *Service) AcceptInvitation(ctx context.Context, id *auth.Identity, token
 		if err != nil {
 			return err
 		}
-		if !id.EmailVerified {
+		// Prefer the identity provider's own user table when it is in this
+		// database (migration 00021): token claims can carry user-writable
+		// metadata. Fall back to the verified token only when there is no
+		// such source.
+		tokenEmail, verified := NormaliseEmail(id.Email), id.EmailVerified
+		var hasSource, confirmed bool
+		var idpEmail *string
+		if err := tx.QueryRow(ctx, `SELECT has_source, email, confirmed FROM iam.idp_email_status($1)`, id.Subject).
+			Scan(&hasSource, &idpEmail, &confirmed); err != nil {
+			return err
+		}
+		if hasSource {
+			verified = confirmed && idpEmail != nil
+			if idpEmail != nil {
+				tokenEmail = NormaliseEmail(*idpEmail)
+			}
+		}
+		if !verified {
 			return apperr.Forbidden("confirm your email address, then open the invitation again").WithCode(CodeEmailNotVerified)
 		}
-		if NormaliseEmail(id.Email) != email {
+		if tokenEmail != email {
 			return apperr.Forbidden("this invitation was sent to a different email address; sign in with that address").
 				WithCode(CodeEmailMismatch)
 		}

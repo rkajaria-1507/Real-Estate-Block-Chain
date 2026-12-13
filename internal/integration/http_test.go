@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 
+	dbmig "github.com/rkajaria-1507/real-estate-block-chain/db"
+	"github.com/rkajaria-1507/real-estate-block-chain/internal/app"
 	"github.com/rkajaria-1507/real-estate-block-chain/internal/httpapi"
 	proofpkg "github.com/rkajaria-1507/real-estate-block-chain/internal/proof"
 	"github.com/rkajaria-1507/real-estate-block-chain/internal/seed"
@@ -492,6 +494,14 @@ func TestSeedAndHTTPSurface(t *testing.T) {
 			body: map[string]string{"token": token, "displayName": "Advocate"}}, 403, "invitation_email_mismatch")
 		jt := tokenFor(joiner, "aal1", "new.joiner@example.test")
 		cl.problem(call{method: "GET", path: "/me", token: jt}, 403, "no_membership")
+
+		// With the identity provider's user table in this database (Supabase),
+		// its email_confirmed_at wins over a token that claims email_verified.
+		installFakeAuthUsers(t, a, joiner, "new.joiner@example.test")
+		cl.problem(call{method: "POST", path: "/invitations/accept", token: jt, body: map[string]string{"token": token, "displayName": "New Joiner"}}, 403, "email_not_verified")
+		if _, err := a.Pool.Exec(ctx, `UPDATE auth.users SET email_confirmed_at = now() WHERE id = $1`, joiner); err != nil {
+			t.Fatal(err)
+		}
 		var me struct {
 			Organisation struct {
 				ID string `json:"id"`
@@ -741,4 +751,28 @@ func TestSeedAndHTTPSurface(t *testing.T) {
 			t.Errorf("operations never exercised over HTTP: %v", missing)
 		}
 	})
+}
+
+// installFakeAuthUsers creates a minimal auth.users (the Supabase shape the
+// 00021 function reads) holding one unconfirmed user, then re-runs 00021 so
+// the function switches to it.
+func installFakeAuthUsers(t *testing.T, a *app.App, subject, email string) {
+	t.Helper()
+	ctx := context.Background()
+	if _, err := a.Pool.Exec(ctx, `CREATE SCHEMA IF NOT EXISTS auth;
+		CREATE TABLE IF NOT EXISTS auth.users (id uuid PRIMARY KEY, email text, email_confirmed_at timestamptz, deleted_at timestamptz)`); err != nil {
+		t.Fatalf("fake auth.users: %v", err)
+	}
+	if _, err := a.Pool.Exec(ctx, `INSERT INTO auth.users (id, email) VALUES ($1, $2)`, subject, email); err != nil {
+		t.Fatal(err)
+	}
+	src, err := dbmig.Migrations.ReadFile("migrations/00021_idp_email_status.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	up := strings.SplitN(string(src), "-- +goose Down", 2)[0]
+	up = strings.NewReplacer("-- +goose StatementBegin", "", "-- +goose StatementEnd", "").Replace(up)
+	if _, err := a.Pool.Exec(ctx, up); err != nil {
+		t.Fatalf("re-run 00021: %v", err)
+	}
 }
