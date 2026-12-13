@@ -9,8 +9,12 @@ import { UUID } from '@/lib/api/route';
 
 export async function createSubmission(_prev: ActionState, fd: FormData): Promise<ActionState> {
   const propertyId = String(fd.get('propertyId') ?? '');
-  const note = String(fd.get('note') ?? '').trim().slice(0, 2000) || undefined;
-  if (!UUID.test(propertyId)) return { ok: false, fields: { propertyId: 'Choose the property these documents are about.' } };
+  const note =
+    String(fd.get('note') ?? '')
+      .trim()
+      .slice(0, 2000) || undefined;
+  if (!UUID.test(propertyId))
+    return { ok: false, fields: { propertyId: 'Choose the property these documents are about.' } };
   let id: string;
   try {
     const client = await api();
@@ -22,8 +26,12 @@ export async function createSubmission(_prev: ActionState, fd: FormData): Promis
 }
 
 /** Attaches a completed upload to a draft submission. Called by the uploader once per file. */
-export async function attachFile(submissionId: string, uploadId: string): Promise<{ ok: boolean; message?: string }> {
-  if (!UUID.test(submissionId) || !UUID.test(uploadId)) return { ok: false, message: 'Reload the page and try again.' };
+export async function attachFile(
+  submissionId: string,
+  uploadId: string,
+): Promise<{ ok: boolean; message?: string }> {
+  if (!UUID.test(submissionId) || !UUID.test(uploadId))
+    return { ok: false, message: 'Reload the page and try again.' };
   try {
     const client = await api();
     unwrap(
@@ -42,7 +50,10 @@ export async function attachFile(submissionId: string, uploadId: string): Promis
 
 export async function submitSubmission(_prev: ActionState, fd: FormData): Promise<ActionState> {
   const id = String(fd.get('id') ?? '');
-  const note = String(fd.get('note') ?? '').trim().slice(0, 2000) || undefined;
+  const note =
+    String(fd.get('note') ?? '')
+      .trim()
+      .slice(0, 2000) || undefined;
   if (!UUID.test(id)) return { ok: false, message: 'Reload the page and try again.' };
   try {
     const client = await api();

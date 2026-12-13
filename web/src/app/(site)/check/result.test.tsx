@@ -25,7 +25,14 @@ describe('CheckResult', () => {
               checkpointHash: 'b'.repeat(64),
               keyId: 'ck-2026-12',
               issuedAt: '2026-12-13T06:40:00Z',
-              witnesses: [{ method: 'evm', status: 'confirmed', simulated: false, details: { chain_id: 84532, tx_hash: tx } }],
+              witnesses: [
+                {
+                  method: 'evm',
+                  status: 'confirmed',
+                  simulated: false,
+                  details: { chain_id: 84532, tx_hash: tx },
+                },
+              ],
             },
           },
         }}
@@ -33,6 +40,9 @@ describe('CheckResult', () => {
     );
     expect(screen.getByRole('img', { name: 'Anchored' })).toBeInTheDocument();
     expect(screen.getByText(/recorded on 13 Dec 2026, 12:00 IST/)).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: /View on explorer/ })).toHaveAttribute('href', `https://sepolia.basescan.org/tx/${tx}`);
+    expect(screen.getByRole('link', { name: /View on explorer/ })).toHaveAttribute(
+      'href',
+      `https://sepolia.basescan.org/tx/${tx}`,
+    );
   });
 });

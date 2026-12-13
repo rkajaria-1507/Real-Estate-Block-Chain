@@ -22,12 +22,18 @@ const FILTERS: { value?: SubmissionStatus; label: string }[] = [
   { value: 'rejected', label: 'Not accepted' },
 ];
 
-export default async function UploadsPage({ searchParams }: { searchParams: Promise<{ status?: string; cursor?: string }> }) {
+export default async function UploadsPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ status?: string; cursor?: string }>;
+}) {
   await requirePermission('submission.create');
   const sp = await searchParams;
   const status = FILTERS.find((f) => f.value === sp.status)?.value;
   const client = await api();
-  const page = await load(client.GET('/submissions', { params: { query: { status, cursor: sp.cursor, limit: 25 } } }));
+  const page = await load(
+    client.GET('/submissions', { params: { query: { status, cursor: sp.cursor, limit: 25 } } }),
+  );
   return (
     <div className="space-y-8">
       <PageHeader
@@ -52,23 +58,32 @@ export default async function UploadsPage({ searchParams }: { searchParams: Prom
         })}
       </nav>
       {page.items.length === 0 ? (
-        <EmptyState title={status ? 'Nothing here.' : 'You have not uploaded anything yet.'} action={<ButtonLink href="/uploads/new">Upload documents</ButtonLink>}>
-          Upload a deed, porcha, mutation certificate or tax receipt. PDF, JPEG, PNG or TIFF, up to 25 MB each.
+        <EmptyState
+          title={status ? 'Nothing here.' : 'You have not uploaded anything yet.'}
+          action={<ButtonLink href="/uploads/new">Upload documents</ButtonLink>}
+        >
+          Upload a deed, porcha, mutation certificate or tax receipt. PDF, JPEG, PNG or TIFF, up to 25 MB
+          each.
         </EmptyState>
       ) : (
         <>
-          <ul className="divide-y divide-rule rounded-lg border border-rule bg-card">
+          <ul className="divide-rule border-rule bg-card divide-y rounded-lg border">
             {page.items.map((s) => (
               <li key={s.id}>
-                <Link href={`/uploads/${s.id}`} className="grid gap-2 px-5 py-4 hover:bg-card-2 md:grid-cols-[1fr_10rem_9rem] md:items-center">
+                <Link
+                  href={`/uploads/${s.id}`}
+                  className="hover:bg-card-2 grid gap-2 px-5 py-4 md:grid-cols-[1fr_10rem_9rem] md:items-center"
+                >
                   <span className="min-w-0">
                     <span className="block truncate font-medium">{s.propertyLabel}</span>
-                    <span className="text-[0.8125rem] text-ink-muted">
+                    <span className="text-ink-muted text-[0.8125rem]">
                       {formatCount(s.fileCount, 'file', 'files')} · started {formatDate(s.createdAt)}
                       {s.decisionReason ? ` · “${s.decisionReason}”` : ''}
                     </span>
                   </span>
-                  <span className="text-[0.8125rem] text-ink-muted">{s.submittedAt ? `Sent ${formatDate(s.submittedAt)}` : 'Not sent yet'}</span>
+                  <span className="text-ink-muted text-[0.8125rem]">
+                    {s.submittedAt ? `Sent ${formatDate(s.submittedAt)}` : 'Not sent yet'}
+                  </span>
                   <span className="md:text-right">
                     <SubmissionStatusBadge status={s.status} />
                   </span>
@@ -76,7 +91,12 @@ export default async function UploadsPage({ searchParams }: { searchParams: Prom
               </li>
             ))}
           </ul>
-          <Pager basePath="/uploads" params={{ status }} nextCursor={page.nextCursor} hasCursor={Boolean(sp.cursor)} />
+          <Pager
+            basePath="/uploads"
+            params={{ status }}
+            nextCursor={page.nextCursor}
+            hasCursor={Boolean(sp.cursor)}
+          />
         </>
       )}
     </div>

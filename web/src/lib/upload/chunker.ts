@@ -8,7 +8,8 @@ export type PartPlan = { partNumber: number; start: number; end: number };
 /** Splits size bytes into parts of partSize (the last one carries the remainder). Part numbers start at 1. */
 export function planParts(size: number, partSize: number): PartPlan[] {
   if (!Number.isInteger(size) || size < 1) throw new RangeError('size must be a positive integer');
-  if (!Number.isInteger(partSize) || partSize < 1) throw new RangeError('partSize must be a positive integer');
+  if (!Number.isInteger(partSize) || partSize < 1)
+    throw new RangeError('partSize must be a positive integer');
   const parts: PartPlan[] = [];
   for (let start = 0, n = 1; start < size; start += partSize, n++) {
     parts.push({ partNumber: n, start, end: Math.min(start + partSize, size) });
@@ -48,7 +49,12 @@ export class UploadFailedError extends Error {
 /** Retries fn with exponential backoff (300 ms, 900 ms, 2.7 s) unless aborted or told not to. */
 export async function withRetry<T>(
   fn: (attempt: number) => Promise<T>,
-  opts: { attempts?: number; baseMs?: number; signal?: AbortSignal; retryable?: (e: unknown) => boolean } = {},
+  opts: {
+    attempts?: number;
+    baseMs?: number;
+    signal?: AbortSignal;
+    retryable?: (e: unknown) => boolean;
+  } = {},
 ): Promise<T> {
   const attempts = opts.attempts ?? 3;
   const base = opts.baseMs ?? 300;
@@ -78,7 +84,11 @@ export async function withRetry<T>(
   throw last;
 }
 
-export type UploadProgress = { phase: 'hashing' | 'sending' | 'finishing'; sentBytes: number; totalBytes: number };
+export type UploadProgress = {
+  phase: 'hashing' | 'sending' | 'finishing';
+  sentBytes: number;
+  totalBytes: number;
+};
 
 export type CompletedUpload = { id: string; sha256: string; sizeBytes: number; mediaType: string };
 
@@ -124,7 +134,12 @@ export async function uploadFile(
   const createRes = await f('/api/uploads', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ filename: file.name, size: file.size, sha256, contentType: file.type || undefined }),
+    body: JSON.stringify({
+      filename: file.name,
+      size: file.size,
+      sha256,
+      contentType: file.type || undefined,
+    }),
     signal: opts.signal,
   });
   if (!createRes.ok) throw new UploadFailedError((await readError(createRes)).message);
@@ -158,7 +173,10 @@ export async function uploadFile(
       async () => {
         const res = await f(`/api/uploads/${upload.id}/complete`, { method: 'POST', signal: opts.signal });
         if (!res.ok) throw await readError(res);
-        return (await res.json()) as { id: string; result: { sha256: string; sizeBytes: number; mediaType: string } };
+        return (await res.json()) as {
+          id: string;
+          result: { sha256: string; sizeBytes: number; mediaType: string };
+        };
       },
       { signal: opts.signal, retryable },
     );

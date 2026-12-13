@@ -9,28 +9,49 @@ import { formatDate } from '@/lib/format/date';
 
 export const metadata: Metadata = { title: 'Sourcing queue' };
 
-export default async function SourcingQueue({ searchParams }: { searchParams: Promise<{ cursor?: string }> }) {
+export default async function SourcingQueue({
+  searchParams,
+}: {
+  searchParams: Promise<{ cursor?: string }>;
+}) {
   await requirePermission('search.work');
   const sp = await searchParams;
   const client = await api();
-  const page = await load(client.GET('/sourcing/queue', { params: { query: { cursor: sp.cursor, limit: 25 } } }));
+  const page = await load(
+    client.GET('/sourcing/queue', { params: { query: { cursor: sp.cursor, limit: 25 } } }),
+  );
   return (
     <div className="space-y-8">
-      <PageHeader eyebrow="Staff" title="Sourcing queue" description="Customer requests for missing records, earliest due first. Lawful routes only." />
+      <PageHeader
+        eyebrow="Staff"
+        title="Sourcing queue"
+        description="Customer requests for missing records, earliest due first. Lawful routes only."
+      />
       {page.items.length === 0 ? (
-        <EmptyState title="No open requests.">Requests appear here when a customer asks us to find a record.</EmptyState>
+        <EmptyState title="No open requests.">
+          Requests appear here when a customer asks us to find a record.
+        </EmptyState>
       ) : (
         <>
-          <ul className="divide-y divide-rule rounded-lg border border-rule bg-card">
+          <ul className="divide-rule border-rule bg-card divide-y rounded-lg border">
             {page.items.map((r) => (
               <li key={r.id}>
-                <Link href={`/sourcing/${r.id}`} className="grid gap-2 px-5 py-4 hover:bg-card-2 md:grid-cols-[1fr_12rem_8rem_8rem] md:items-center">
+                <Link
+                  href={`/sourcing/${r.id}`}
+                  className="hover:bg-card-2 grid gap-2 px-5 py-4 md:grid-cols-[1fr_12rem_8rem_8rem] md:items-center"
+                >
                   <span className="min-w-0">
-                    <span className="block truncate font-medium">{r.propertyLabel ?? r.addressText ?? 'Property not on Dalil'}</span>
-                    <span className="block truncate text-[0.8125rem] text-ink-muted">{r.landDetails ?? r.addressText ?? ''}</span>
+                    <span className="block truncate font-medium">
+                      {r.propertyLabel ?? r.addressText ?? 'Property not on Dalil'}
+                    </span>
+                    <span className="text-ink-muted block truncate text-[0.8125rem]">
+                      {r.landDetails ?? r.addressText ?? ''}
+                    </span>
                   </span>
-                  <span className="text-[0.8125rem] text-ink-muted">{r.organisation}</span>
-                  <span className={`text-[0.8125rem] ${r.overdue ? 'font-medium text-seal' : 'text-ink-muted'}`}>
+                  <span className="text-ink-muted text-[0.8125rem]">{r.organisation}</span>
+                  <span
+                    className={`text-[0.8125rem] ${r.overdue ? 'text-seal font-medium' : 'text-ink-muted'}`}
+                  >
                     {r.priority === 'express' ? 'Express · ' : ''}due {formatDate(r.dueAt)}
                   </span>
                   <span className="md:text-right">

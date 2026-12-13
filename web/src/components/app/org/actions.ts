@@ -21,7 +21,12 @@ export async function inviteMember(_prev: ActionState, fd: FormData): Promise<Ac
   if (!parsed.success) return { ok: false, values, fields: fieldErrors(parsed.error) };
   try {
     const client = await api();
-    const created = unwrap(await client.POST('/organisations/{orgId}/invitations', { params: { path: { orgId } }, body: parsed.data }));
+    const created = unwrap(
+      await client.POST('/organisations/{orgId}/invitations', {
+        params: { path: { orgId } },
+        body: parsed.data,
+      }),
+    );
     paths(orgId);
     return {
       ok: true,
@@ -36,10 +41,15 @@ export async function inviteMember(_prev: ActionState, fd: FormData): Promise<Ac
 export async function revokeInvitation(_prev: ActionState, fd: FormData): Promise<ActionState> {
   const orgId = String(fd.get('orgId') ?? '');
   const invitationId = String(fd.get('invitationId') ?? '');
-  if (!UUID.test(orgId) || !UUID.test(invitationId)) return { ok: false, message: 'Reload the page and try again.' };
+  if (!UUID.test(orgId) || !UUID.test(invitationId))
+    return { ok: false, message: 'Reload the page and try again.' };
   try {
     const client = await api();
-    unwrap(await client.POST('/organisations/{orgId}/invitations/{invitationId}/revoke', { params: { path: { orgId, invitationId } } }));
+    unwrap(
+      await client.POST('/organisations/{orgId}/invitations/{invitationId}/revoke', {
+        params: { path: { orgId, invitationId } },
+      }),
+    );
     paths(orgId);
     return { ok: true, message: 'Invitation withdrawn. The link no longer works.' };
   } catch (e) {
@@ -52,10 +62,16 @@ export async function changeRole(_prev: ActionState, fd: FormData): Promise<Acti
   const actorId = String(fd.get('actorId') ?? '');
   const role = String(fd.get('role') ?? '');
   const r = roles.find((x) => x === role);
-  if (!UUID.test(orgId) || !UUID.test(actorId) || !r) return { ok: false, message: 'Reload the page and try again.' };
+  if (!UUID.test(orgId) || !UUID.test(actorId) || !r)
+    return { ok: false, message: 'Reload the page and try again.' };
   try {
     const client = await api();
-    unwrap(await client.PATCH('/organisations/{orgId}/members/{actorId}', { params: { path: { orgId, actorId } }, body: { role: r } }));
+    unwrap(
+      await client.PATCH('/organisations/{orgId}/members/{actorId}', {
+        params: { path: { orgId, actorId } },
+        body: { role: r },
+      }),
+    );
     paths(orgId);
     return { ok: true, message: 'Role changed. It applies on their next request.' };
   } catch (e) {
@@ -66,10 +82,15 @@ export async function changeRole(_prev: ActionState, fd: FormData): Promise<Acti
 export async function deactivateMember(_prev: ActionState, fd: FormData): Promise<ActionState> {
   const orgId = String(fd.get('orgId') ?? '');
   const actorId = String(fd.get('actorId') ?? '');
-  if (!UUID.test(orgId) || !UUID.test(actorId)) return { ok: false, message: 'Reload the page and try again.' };
+  if (!UUID.test(orgId) || !UUID.test(actorId))
+    return { ok: false, message: 'Reload the page and try again.' };
   try {
     const client = await api();
-    unwrap(await client.POST('/organisations/{orgId}/members/{actorId}/deactivate', { params: { path: { orgId, actorId } } }));
+    unwrap(
+      await client.POST('/organisations/{orgId}/members/{actorId}/deactivate', {
+        params: { path: { orgId, actorId } },
+      }),
+    );
     paths(orgId);
     return { ok: true, message: 'Access removed. It takes effect on their next request.' };
   } catch (e) {

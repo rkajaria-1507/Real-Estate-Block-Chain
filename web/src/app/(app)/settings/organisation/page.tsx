@@ -10,8 +10,20 @@ export default async function OrgSettings() {
   const me = await requirePermission('org.members.manage');
   return (
     <div className="space-y-10">
-      <PageHeader eyebrow="Settings" title={me.organisation.name} description="Who can see your organisation’s records, and what they can do." />
-      <DataList items={[{ label: 'Kind', value: orgKindLabel(me.organisation.kind) }, { label: 'Organisation id', value: <span className="font-mono text-[0.8125rem]">{me.organisation.id}</span> }]} />
+      <PageHeader
+        eyebrow="Settings"
+        title={me.organisation.name}
+        description="Who can see your organisation’s records, and what they can do."
+      />
+      <DataList
+        items={[
+          { label: 'Kind', value: orgKindLabel(me.organisation.kind) },
+          {
+            label: 'Organisation id',
+            value: <span className="font-mono text-[0.8125rem]">{me.organisation.id}</span>,
+          },
+        ]}
+      />
       <OrgPeople orgId={me.organisation.id} isPlatformOrg={me.organisation.kind === 'platform'} canManage />
     </div>
   );

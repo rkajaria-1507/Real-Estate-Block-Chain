@@ -29,10 +29,10 @@ const rows = [
 export function RegisterSpecimen() {
   return (
     <figure className="relative">
-      <div className="rounded-lg border border-rule bg-card shadow-[0_1px_0_rgb(23_24_27/0.04),0_20px_40px_-24px_rgb(23_24_27/0.25)]">
-        <div className="flex items-center justify-between border-b border-rule px-5 py-3">
+      <div className="border-rule bg-card rounded-lg border shadow-[0_1px_0_rgb(23_24_27/0.04),0_20px_40px_-24px_rgb(23_24_27/0.25)]">
+        <div className="border-rule flex items-center justify-between border-b px-5 py-3">
           <p className="eyebrow">Register · specimen</p>
-          <p className="font-mono text-[0.6875rem] text-ink-muted">Invented property, for illustration</p>
+          <p className="text-ink-muted font-mono text-[0.6875rem]">Invented property, for illustration</p>
         </div>
         <div className="space-y-4 px-5 pt-5">
           <p className="font-display text-xl">Plot at Kalpanagar</p>
@@ -48,15 +48,15 @@ export function RegisterSpecimen() {
         </div>
         <ol className="mt-4" aria-label="Specimen documents">
           {rows.map((r) => (
-            <li key={r.title} className="grid grid-cols-[5.75rem_1fr] border-t border-rule">
-              <div className="border-r border-seal/30 px-3 py-3.5 text-right font-mono text-[0.6875rem] leading-tight text-ink-muted tabular">
+            <li key={r.title} className="border-rule grid grid-cols-[5.75rem_1fr] border-t">
+              <div className="border-seal/30 text-ink-muted tabular border-r px-3 py-3.5 text-right font-mono text-[0.6875rem] leading-tight">
                 {r.date}
               </div>
               <div className="flex items-start justify-between gap-3 px-4 py-3">
                 <div className="min-w-0">
-                  <p className="text-sm font-medium text-ink">{r.title}</p>
-                  <p className="text-[0.75rem] text-ink-muted">{r.source}</p>
-                  <p className="mt-1 font-mono text-[0.6875rem] text-ink-muted">sha256 {r.hash}</p>
+                  <p className="text-ink text-sm font-medium">{r.title}</p>
+                  <p className="text-ink-muted text-[0.75rem]">{r.source}</p>
+                  <p className="text-ink-muted mt-1 font-mono text-[0.6875rem]">sha256 {r.hash}</p>
                 </div>
                 {r.sealed ? (
                   <Seal size={30} label="Anchored: a witnessed checkpoint covers this entry" />
@@ -68,8 +68,9 @@ export function RegisterSpecimen() {
           ))}
         </ol>
       </div>
-      <figcaption className="mt-3 text-[0.8125rem] text-ink-muted">
-        The vermilion seal appears once a signed checkpoint covering the entry has been witnessed outside Dalil.
+      <figcaption className="text-ink-muted mt-3 text-[0.8125rem]">
+        The vermilion seal appears once a signed checkpoint covering the entry has been witnessed outside
+        Dalil.
       </figcaption>
     </figure>
   );

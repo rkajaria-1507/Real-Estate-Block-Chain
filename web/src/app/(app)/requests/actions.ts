@@ -11,7 +11,8 @@ import { fieldErrors, formToObject, searchRequestSchema } from '@/lib/validation
 export async function createSearchRequest(_prev: ActionState, fd: FormData): Promise<ActionState> {
   const values = formToObject(fd);
   const parsed = searchRequestSchema.safeParse(values);
-  if (!parsed.success) return { ok: false, values, fields: fieldErrors(parsed.error), message: 'Check the highlighted fields.' };
+  if (!parsed.success)
+    return { ok: false, values, fields: fieldErrors(parsed.error), message: 'Check the highlighted fields.' };
   let id: string;
   try {
     const client = await api();

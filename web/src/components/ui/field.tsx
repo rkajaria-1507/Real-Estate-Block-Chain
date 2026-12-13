@@ -11,7 +11,12 @@ type FieldProps = {
   error?: string;
   optional?: boolean;
   className?: string;
-  children: (props: { id: string; name: string; 'aria-invalid'?: boolean; 'aria-describedby'?: string }) => ReactNode;
+  children: (props: {
+    id: string;
+    name: string;
+    'aria-invalid'?: boolean;
+    'aria-describedby'?: string;
+  }) => ReactNode;
 };
 
 /** Label, control, hint and inline error, wired for screen readers. */
@@ -22,18 +27,18 @@ export function Field({ label, name, hint, error, optional, className, children 
   const describedBy = [hintId, errId].filter(Boolean).join(' ') || undefined;
   return (
     <div className={cn('space-y-1.5', className)}>
-      <label htmlFor={id} className="block text-sm font-medium text-ink">
+      <label htmlFor={id} className="text-ink block text-sm font-medium">
         {label}
-        {optional ? <span className="ml-1.5 font-normal text-ink-muted">(optional)</span> : null}
+        {optional ? <span className="text-ink-muted ml-1.5 font-normal">(optional)</span> : null}
       </label>
       {children({ id, name, 'aria-invalid': error ? true : undefined, 'aria-describedby': describedBy })}
       {hint ? (
-        <p id={hintId} className="text-[0.8125rem] text-ink-muted">
+        <p id={hintId} className="text-ink-muted text-[0.8125rem]">
           {hint}
         </p>
       ) : null}
       {error ? (
-        <p id={errId} className="text-[0.8125rem] font-medium text-danger">
+        <p id={errId} className="text-danger text-[0.8125rem] font-medium">
           {error}
         </p>
       ) : null}

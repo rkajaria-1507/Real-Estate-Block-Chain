@@ -6,7 +6,11 @@ import { SearchRequestForm } from './form';
 
 export const metadata: Metadata = { title: 'New search request' };
 
-export default async function NewRequestPage({ searchParams }: { searchParams: Promise<{ property?: string }> }) {
+export default async function NewRequestPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ property?: string }>;
+}) {
   await requirePermission('search.create');
   const sp = await searchParams;
   const client = await api();
@@ -18,7 +22,10 @@ export default async function NewRequestPage({ searchParams }: { searchParams: P
         title="Ask us to find a record"
         description="Our records team obtains certified copies and RTI replies through lawful routes only. If a record is not at the source, we tell you where we looked and as of when."
       />
-      <SearchRequestForm properties={props.items.map((p) => ({ id: p.id, label: p.label }))} selected={sp.property} />
+      <SearchRequestForm
+        properties={props.items.map((p) => ({ id: p.id, label: p.label }))}
+        selected={sp.property}
+      />
     </div>
   );
 }

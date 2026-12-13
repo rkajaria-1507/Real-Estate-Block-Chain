@@ -14,7 +14,8 @@ export async function requestReset(_prev: ActionState, fd: FormData): Promise<Ac
   const { error } = await supabase.auth.resetPasswordForEmail(parsed.data.email, {
     redirectTo: `${await siteOrigin()}/auth/confirm?next=/reset-password`,
   });
-  if (error && error.status === 429) return { ok: false, values, message: authMessage('over_email_send_rate_limit') };
+  if (error && error.status === 429)
+    return { ok: false, values, message: authMessage('over_email_send_rate_limit') };
   return {
     ok: true,
     values,

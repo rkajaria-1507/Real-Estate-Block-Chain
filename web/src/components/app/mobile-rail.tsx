@@ -11,15 +11,21 @@ export function MobileRail({ main, staff, org }: { main: NavItem[]; staff: NavIt
   const [open, setOpen] = useState(false);
   return (
     <Dialog.Root open={open} onOpenChange={setOpen}>
-      <Dialog.Trigger className="inline-flex size-9 items-center justify-center rounded-md hover:bg-card lg:hidden" aria-label="Open navigation">
+      <Dialog.Trigger
+        className="hover:bg-card inline-flex size-9 items-center justify-center rounded-md lg:hidden"
+        aria-label="Open navigation"
+      >
         <Menu size={19} aria-hidden />
       </Dialog.Trigger>
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-40 bg-ink/30" />
-        <Dialog.Content className="fixed inset-y-0 left-0 z-50 flex w-72 flex-col gap-6 border-r border-rule bg-paper p-5">
+        <Dialog.Overlay className="bg-ink/30 fixed inset-0 z-40" />
+        <Dialog.Content className="border-rule bg-paper fixed inset-y-0 left-0 z-50 flex w-72 flex-col gap-6 border-r p-5">
           <div className="flex items-center justify-between">
             <Wordmark />
-            <Dialog.Close className="inline-flex size-9 items-center justify-center rounded-md hover:bg-card" aria-label="Close navigation">
+            <Dialog.Close
+              className="hover:bg-card inline-flex size-9 items-center justify-center rounded-md"
+              aria-label="Close navigation"
+            >
               <X size={18} aria-hidden />
             </Dialog.Close>
           </div>

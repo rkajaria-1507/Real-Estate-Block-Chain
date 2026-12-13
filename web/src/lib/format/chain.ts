@@ -50,7 +50,8 @@ export function describeWitness(w: WitnessLike): WitnessView {
     const chainId = Number(d.chain_id ?? 0);
     title = `Anchored on ${chainName(chainId)}`;
     const tx = str(d.tx_hash) ?? w.externalRef ?? null;
-    if (tx) lines.push({ label: 'Transaction', value: tx, href: txUrl(chainId, tx) ?? undefined, mono: true });
+    if (tx)
+      lines.push({ label: 'Transaction', value: tx, href: txUrl(chainId, tx) ?? undefined, mono: true });
     const block = str(d.block_number);
     if (block) lines.push({ label: 'Block', value: block, mono: true });
     const contract = str(d.contract);

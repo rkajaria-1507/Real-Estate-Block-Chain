@@ -2,7 +2,8 @@ import 'server-only';
 
 /** Where the Go API lives. Read at request time so one build serves every environment. */
 export function apiBaseUrl(): string {
-  const raw = process.env.API_BASE_URL ?? (process.env.NODE_ENV === 'production' ? '' : 'http://localhost:8080');
+  const raw =
+    process.env.API_BASE_URL ?? (process.env.NODE_ENV === 'production' ? '' : 'http://localhost:8080');
   if (!raw) throw new Error('API_BASE_URL is not set');
   return raw.replace(/\/+$/, '');
 }

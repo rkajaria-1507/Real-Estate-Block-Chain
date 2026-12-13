@@ -8,7 +8,11 @@ const optional = (max: number, label: string) =>
     .optional()
     .transform((v) => (v ? v : undefined));
 
-export const emailSchema = z.string().trim().toLowerCase().pipe(z.email('Enter an email address like name@firm.in.'));
+export const emailSchema = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .pipe(z.email('Enter an email address like name@firm.in.'));
 
 export const signInSchema = z.object({
   email: emailSchema,
@@ -34,7 +38,15 @@ export const mfaCodeSchema = z.object({
     .regex(/^\d{6}$/, 'Enter the 6-digit code from your authenticator app.'),
 });
 
-export const accessSegments = ['law_firm', 'lender', 'broker', 'developer', 'government', 'individual', 'other'] as const;
+export const accessSegments = [
+  'law_firm',
+  'lender',
+  'broker',
+  'developer',
+  'government',
+  'individual',
+  'other',
+] as const;
 
 export const accessRequestSchema = z.object({
   name: required(200, 'Your name'),
@@ -84,7 +96,13 @@ export const searchRequestSchema = z
     message: 'Choose a property, or describe the address or land details.',
   });
 
-export const roles = ['customer_admin', 'customer_member', 'platform_admin', 'platform_reviewer', 'platform_sourcer'] as const;
+export const roles = [
+  'customer_admin',
+  'customer_member',
+  'platform_admin',
+  'platform_reviewer',
+  'platform_sourcer',
+] as const;
 
 export const invitationSchema = z.object({
   email: emailSchema,
@@ -123,14 +141,21 @@ export const decisionFileSchema = z.object({
 });
 
 export const reviewDecisionSchema = z.discriminatedUnion('outcome', [
-  z.object({ outcome: z.literal('accept'), files: z.array(decisionFileSchema).min(1), reason: optional(2000, 'Note') }),
+  z.object({
+    outcome: z.literal('accept'),
+    files: z.array(decisionFileSchema).min(1),
+    reason: optional(2000, 'Note'),
+  }),
   z.object({ outcome: z.literal('reject'), reason: required(2000, 'A reason') }),
   z.object({ outcome: z.literal('needs_info'), reason: required(2000, 'What you need') }),
 ]);
 
 export const sourcingStartSchema = z.object({
   propertyId: z.uuid('Choose the property this request is about.'),
-  route: z.enum(['rti', 'certified_copy', 'customer_obtained', 'public_portal_by_customer'], 'Choose a route.'),
+  route: z.enum(
+    ['rti', 'certified_copy', 'customer_obtained', 'public_portal_by_customer'],
+    'Choose a route.',
+  ),
 });
 
 export const sourcingCloseSchema = z

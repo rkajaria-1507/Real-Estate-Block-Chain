@@ -77,15 +77,22 @@ describe('uploadFile', () => {
         expect(body.sha256).toMatch(/^[0-9a-f]{64}$/);
         return Response.json({ id: 'u1', partSize: 4 }, { status: 201 });
       }
-      if (u === '/api/uploads/u1/parts/2' && part2Failures-- > 0) return Response.json({ message: 'boom' }, { status: 502 });
+      if (u === '/api/uploads/u1/parts/2' && part2Failures-- > 0)
+        return Response.json({ message: 'boom' }, { status: 502 });
       if (u.startsWith('/api/uploads/u1/parts/')) return Response.json({});
       if (u === '/api/uploads/u1/complete') {
-        return Response.json({ id: 'u1', result: { sha256: 'f'.repeat(64), sizeBytes: 10, mediaType: 'application/pdf' } });
+        return Response.json({
+          id: 'u1',
+          result: { sha256: 'f'.repeat(64), sizeBytes: 10, mediaType: 'application/pdf' },
+        });
       }
       throw new Error(`unexpected ${u}`);
     });
     const progress: number[] = [];
-    const done = await uploadFile(file, { fetchImpl: fetchImpl as unknown as typeof fetch, onProgress: (p) => progress.push(p.sentBytes) });
+    const done = await uploadFile(file, {
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+      onProgress: (p) => progress.push(p.sentBytes),
+    });
     expect(done).toEqual({ id: 'u1', sha256: 'f'.repeat(64), sizeBytes: 10, mediaType: 'application/pdf' });
     expect(calls.filter((c) => c.startsWith('PUT'))).toEqual([
       'PUT /api/uploads/u1/parts/1',
@@ -101,10 +108,16 @@ describe('uploadFile', () => {
     const fetchImpl = vi.fn(async (url: RequestInfo | URL) => {
       const u = String(url);
       if (u === '/api/uploads') return Response.json({ id: 'u2', partSize: 4 }, { status: 201 });
-      if (u.includes('/parts/')) return Response.json({ message: 'Only PDF, JPEG, PNG or TIFF files can be uploaded.' }, { status: 422 });
+      if (u.includes('/parts/'))
+        return Response.json(
+          { message: 'Only PDF, JPEG, PNG or TIFF files can be uploaded.' },
+          { status: 422 },
+        );
       return Response.json({});
     });
-    await expect(uploadFile(file, { fetchImpl: fetchImpl as unknown as typeof fetch })).rejects.toThrow(/Only PDF/);
+    await expect(uploadFile(file, { fetchImpl: fetchImpl as unknown as typeof fetch })).rejects.toThrow(
+      /Only PDF/,
+    );
     expect(fetchImpl.mock.calls.filter((c) => String(c[0]).includes('/parts/'))).toHaveLength(1);
   });
 });

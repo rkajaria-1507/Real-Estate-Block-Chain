@@ -1,6 +1,12 @@
 import type { Me, Permission } from '@/lib/api/types';
 
-export type NavItem = { href: string; label: string; icon: IconName; permission?: Permission; customerOnly?: boolean };
+export type NavItem = {
+  href: string;
+  label: string;
+  icon: IconName;
+  permission?: Permission;
+  customerOnly?: boolean;
+};
 export type IconName =
   | 'desk'
   | 'properties'
@@ -26,7 +32,12 @@ export const staffNav: NavItem[] = [
   { href: '/sourcing', label: 'Sourcing', icon: 'sourcing', permission: 'search.work' },
   { href: '/ledger', label: 'Ledger', icon: 'ledger', permission: 'ledger.view' },
   { href: '/organisations', label: 'Organisations', icon: 'organisations', permission: 'org.manage' },
-  { href: '/access-requests', label: 'Access requests', icon: 'access', permission: 'access_requests.manage' },
+  {
+    href: '/access-requests',
+    label: 'Access requests',
+    icon: 'access',
+    permission: 'access_requests.manage',
+  },
 ];
 
 export function visible(items: NavItem[], me: Pick<Me, 'permissions'>): NavItem[] {

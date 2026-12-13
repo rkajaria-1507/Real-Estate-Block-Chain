@@ -17,6 +17,9 @@ const AUTH_MESSAGES: Record<string, string> = {
   reauthentication_needed: 'For your security, sign in again before changing your password.',
 };
 
-export function authMessage(code: string | undefined, fallback = 'That did not work. Please try again.'): string {
+export function authMessage(
+  code: string | undefined,
+  fallback = 'That did not work. Please try again.',
+): string {
   return (code && AUTH_MESSAGES[code]) || fallback;
 }

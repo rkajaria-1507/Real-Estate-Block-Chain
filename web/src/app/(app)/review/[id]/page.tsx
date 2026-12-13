@@ -20,33 +20,46 @@ export default async function ReviewItem({ params }: { params: Promise<{ id: str
   return (
     <div className="space-y-10">
       <PageHeader
-        eyebrow={<Link href="/review" className="hover:underline">Review queue</Link>}
+        eyebrow={
+          <Link href="/review" className="hover:underline">
+            Review queue
+          </Link>
+        }
         title={s.propertyLabel}
         description={
           <span className="flex flex-wrap items-center gap-2">
             <SubmissionStatusBadge status={s.status} /> <span>from {s.organisation}</span>
-            {s.overdue ? <span className="font-medium text-seal">Overdue</span> : null}
+            {s.overdue ? <span className="text-seal font-medium">Overdue</span> : null}
           </span>
         }
         actions={claimable ? <ClaimForm id={id} /> : mine ? <ReleaseForm id={id} /> : null}
       />
-      {s.status === 'in_review' && !mine ? <Notice tone="amber">Another reviewer has claimed this upload.</Notice> : null}
+      {s.status === 'in_review' && !mine ? (
+        <Notice tone="amber">Another reviewer has claimed this upload.</Notice>
+      ) : null}
       <div className="grid gap-10 lg:grid-cols-[1.1fr_1fr]">
         <div className="space-y-8">
           <Section id="files" title="Files">
             <ul className="space-y-4">
               {s.files.map((f) => (
-                <li key={f.id} className="overflow-hidden rounded-lg border border-rule bg-card">
+                <li key={f.id} className="border-rule bg-card overflow-hidden rounded-lg border">
                   {f.mediaType === 'image/png' || f.mediaType === 'image/jpeg' ? (
                     // eslint-disable-next-line @next/next/no-img-element
-                    <img src={`/api/submissions/${id}/files/${f.id}?inline=1`} alt={`Preview of ${f.filename}`} className="max-h-96 w-full bg-card-2 object-contain" />
+                    <img
+                      src={`/api/submissions/${id}/files/${f.id}?inline=1`}
+                      alt={`Preview of ${f.filename}`}
+                      className="bg-card-2 max-h-96 w-full object-contain"
+                    />
                   ) : null}
                   <div className="flex flex-col gap-2 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
                     <div className="min-w-0">
-                      <a href={`/api/submissions/${id}/files/${f.id}`} className="block truncate text-sm font-medium text-brand hover:underline">
+                      <a
+                        href={`/api/submissions/${id}/files/${f.id}`}
+                        className="text-brand block truncate text-sm font-medium hover:underline"
+                      >
                         {f.filename}
                       </a>
-                      <span className="text-[0.75rem] text-ink-muted">
+                      <span className="text-ink-muted text-[0.75rem]">
                         {f.mediaType} · {formatBytes(f.sizeBytes)} · uploaded {formatDateTime(f.createdAt)}
                       </span>
                     </div>
@@ -61,18 +74,31 @@ export default async function ReviewItem({ params }: { params: Promise<{ id: str
               { label: 'Customer note', value: s.customerNote ?? '—' },
               { label: 'Sent', value: formatDateTime(s.submittedAt) },
               { label: 'Due', value: formatDate(s.dueAt) },
-              { label: 'Property', value: <Link className="text-brand hover:underline" href={`/properties/${s.propertyId}`}>{s.propertyLabel}</Link> },
+              {
+                label: 'Property',
+                value: (
+                  <Link className="text-brand hover:underline" href={`/properties/${s.propertyId}`}>
+                    {s.propertyLabel}
+                  </Link>
+                ),
+              },
             ]}
           />
         </div>
         <Section id="decision" title="Decision">
           {mine ? (
-            <DecisionForm id={id} files={s.files.map((f) => ({ id: f.id, filename: f.filename }))} today={todayIso()} />
+            <DecisionForm
+              id={id}
+              files={s.files.map((f) => ({ id: f.id, filename: f.filename }))}
+              today={todayIso()}
+            />
           ) : claimable ? (
-            <p className="text-sm text-ink-muted">Claim this upload to record a decision.</p>
+            <p className="text-ink-muted text-sm">Claim this upload to record a decision.</p>
           ) : (
-            <p className="text-sm text-ink-muted">
-              {s.decidedAt ? `Decided ${formatDateTime(s.decidedAt)}${s.decisionReason ? `: “${s.decisionReason}”` : '.'}` : 'No decision can be recorded from here.'}
+            <p className="text-ink-muted text-sm">
+              {s.decidedAt
+                ? `Decided ${formatDateTime(s.decidedAt)}${s.decisionReason ? `: “${s.decisionReason}”` : '.'}`
+                : 'No decision can be recorded from here.'}
             </p>
           )}
         </Section>

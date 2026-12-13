@@ -19,9 +19,16 @@ export async function createAccount(_prev: ActionState, fd: FormData): Promise<A
   const { data, error } = await supabase.auth.signUp({
     email: parsed.data.email,
     password: parsed.data.password,
-    options: { emailRedirectTo: `${await siteOrigin()}/auth/confirm?next=${encodeURIComponent(`/join/${token}`)}` },
+    options: {
+      emailRedirectTo: `${await siteOrigin()}/auth/confirm?next=${encodeURIComponent(`/join/${token}`)}`,
+    },
   });
-  if (error) return { ok: false, values: keep, message: authMessage(error.code, 'We could not create the account. Try again.') };
+  if (error)
+    return {
+      ok: false,
+      values: keep,
+      message: authMessage(error.code, 'We could not create the account. Try again.'),
+    };
   if (data.session) redirect(`/join/${token}`);
   return {
     ok: true,

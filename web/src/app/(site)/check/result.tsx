@@ -7,13 +7,13 @@ import { formatDateTime } from '@/lib/format/date';
 export function CheckResult({ result }: { result: DocumentCheckResult }) {
   if (!result.found) {
     return (
-      <div className="space-y-3 rounded-lg border border-rule bg-card p-6" data-testid="check-not-found">
+      <div className="border-rule bg-card space-y-3 rounded-lg border p-6" data-testid="check-not-found">
         <p className="eyebrow">Not found</p>
         <h2 className="font-display text-2xl">No ledger entry records this exact file.</h2>
-        <p className="text-sm leading-relaxed text-ink-muted">
-          Even a re-saved or re-scanned copy of the same paper has a different fingerprint, so this does not mean the
-          document is false. It means these exact bytes were not recorded by Dalil. Ask whoever gave it to you for the
-          copy they downloaded from Dalil.
+        <p className="text-ink-muted text-sm leading-relaxed">
+          Even a re-saved or re-scanned copy of the same paper has a different fingerprint, so this does not
+          mean the document is false. It means these exact bytes were not recorded by Dalil. Ask whoever gave
+          it to you for the copy they downloaded from Dalil.
         </p>
         <p className="text-sm">
           <span className="text-ink-muted">Fingerprint checked: </span>
@@ -26,13 +26,19 @@ export function CheckResult({ result }: { result: DocumentCheckResult }) {
   const cp = anchoring?.checkpoint ?? null;
   const anchored = anchoring?.status === 'anchored' && cp;
   return (
-    <div className="overflow-hidden rounded-lg border border-rule bg-card" data-testid="check-found">
-      <div className="flex items-start gap-5 border-b border-rule p-6">
-        {anchored ? <Seal size={56} label="Anchored" /> : <Seal size={56} muted label="Recorded, not yet anchored" />}
+    <div className="border-rule bg-card overflow-hidden rounded-lg border" data-testid="check-found">
+      <div className="border-rule flex items-start gap-5 border-b p-6">
+        {anchored ? (
+          <Seal size={56} label="Anchored" />
+        ) : (
+          <Seal size={56} muted label="Recorded, not yet anchored" />
+        )}
         <div className="space-y-2">
           <p className="eyebrow">Matched a ledger entry</p>
-          <h2 className="font-display text-2xl">This exact file was recorded on {formatDateTime(result.firstRecordedAt)}.</h2>
-          <p className="text-sm leading-relaxed text-ink-muted">
+          <h2 className="font-display text-2xl">
+            This exact file was recorded on {formatDateTime(result.firstRecordedAt)}.
+          </h2>
+          <p className="text-ink-muted text-sm leading-relaxed">
             {anchored
               ? 'A signed checkpoint covering that entry has been stamped by the witnesses below. The file has not changed since then.'
               : 'The entry is waiting for its checkpoint to be witnessed. This usually takes about ten minutes; check again shortly.'}{' '}
@@ -49,7 +55,7 @@ export function CheckResult({ result }: { result: DocumentCheckResult }) {
         </div>
         <div>
           <dt className="text-ink-muted">Ledger entry</dt>
-          <dd className="font-mono tabular">#{result.entrySeq ?? '—'}</dd>
+          <dd className="tabular font-mono">#{result.entrySeq ?? '—'}</dd>
         </div>
         {cp ? (
           <>
@@ -69,7 +75,7 @@ export function CheckResult({ result }: { result: DocumentCheckResult }) {
         ) : null}
       </dl>
       {cp && cp.witnesses.length ? (
-        <div className="border-t border-rule p-6">
+        <div className="border-rule border-t p-6">
           <h3 className="mb-3 text-sm font-medium">Witnesses</h3>
           <WitnessList witnesses={cp.witnesses} />
         </div>

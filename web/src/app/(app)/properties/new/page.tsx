@@ -22,16 +22,16 @@ export default async function NewPropertyPage() {
       />
       <div className="grid gap-12 lg:grid-cols-[1fr_17rem]">
         <AddPropertyForm localities={localities.items} schemes={schemes.items} />
-        <aside className="space-y-4 text-sm leading-relaxed text-ink-muted">
-          <div className="space-y-1.5 border-t border-ink/70 pt-4">
-            <h2 className="font-display text-lg text-ink">Where to find the numbers</h2>
+        <aside className="text-ink-muted space-y-4 text-sm leading-relaxed">
+          <div className="border-ink/70 space-y-1.5 border-t pt-4">
+            <h2 className="font-display text-ink text-lg">Where to find the numbers</h2>
             <p>
-              <strong className="font-medium text-ink">Flats:</strong> the KMC assessee number is on the property tax
-              bill; the premises number is in the deed schedule.
+              <strong className="text-ink font-medium">Flats:</strong> the KMC assessee number is on the
+              property tax bill; the premises number is in the deed schedule.
             </p>
             <p>
-              <strong className="font-medium text-ink">Plots:</strong> mouza, JL number, khatian and dag are on the
-              porcha (record of rights) from Banglarbhumi.
+              <strong className="text-ink font-medium">Plots:</strong> mouza, JL number, khatian and dag are
+              on the porcha (record of rights) from Banglarbhumi.
             </p>
           </div>
         </aside>

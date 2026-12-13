@@ -15,7 +15,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
   const staff = visible(staffNav, me);
   return (
     <div className="min-h-dvh lg:grid lg:grid-cols-[15rem_1fr]">
-      <aside className="sticky top-0 hidden h-dvh flex-col border-r border-rule bg-card-2 px-5 py-5 lg:flex">
+      <aside className="border-rule bg-card-2 sticky top-0 hidden h-dvh flex-col border-r px-5 py-5 lg:flex">
         <Link href="/desk" aria-label="Dalil desk" className="mb-8 inline-block rounded-sm">
           <Wordmark />
         </Link>
@@ -28,28 +28,34 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
             </div>
           ) : null}
         </nav>
-        <div className="border-t border-rule pt-4 text-xs leading-relaxed text-ink-muted">
-          <p className="font-medium text-ink">{me.organisation.name}</p>
+        <div className="border-rule text-ink-muted border-t pt-4 text-xs leading-relaxed">
+          <p className="text-ink font-medium">{me.organisation.name}</p>
           <p>
             {orgKindLabel(me.organisation.kind)} · {roleLabel(me.role)}
           </p>
         </div>
       </aside>
       <div className="flex min-w-0 flex-col">
-        <header className="sticky top-0 z-30 flex h-14 items-center gap-3 border-b border-rule bg-paper/95 px-4 backdrop-blur-[2px] md:px-6">
+        <header className="border-rule bg-paper/95 sticky top-0 z-30 flex h-14 items-center gap-3 border-b px-4 backdrop-blur-[2px] md:px-6">
           <MobileRail main={main} staff={staff} org={me.organisation.name} />
           <div className="hidden min-w-0 items-center gap-2 text-sm md:flex">
-            <span className="truncate font-medium text-ink" title={me.organisation.name}>
+            <span className="text-ink truncate font-medium" title={me.organisation.name}>
               {me.organisation.name}
             </span>
             {me.isStaff ? (
-              <span className="rounded-sm border border-seal/30 bg-seal-tint px-1.5 py-0.5 text-[0.6875rem] font-medium text-seal">Staff</span>
+              <span className="border-seal/30 bg-seal-tint text-seal rounded-sm border px-1.5 py-0.5 text-[0.6875rem] font-medium">
+                Staff
+              </span>
             ) : null}
           </div>
           <div className="flex flex-1 justify-center">
             <CommandSearch nav={[...main, ...staff]} />
           </div>
-          <UserMenu name={me.actor.displayName} email={me.actor.email ?? null} canManageOrg={can(me, 'org.members.manage')} />
+          <UserMenu
+            name={me.actor.displayName}
+            email={me.actor.email ?? null}
+            canManageOrg={can(me, 'org.members.manage')}
+          />
         </header>
         <main id="main" className="mx-auto w-full max-w-6xl flex-1 px-4 py-8 md:px-8 md:py-10">
           {children}

@@ -9,7 +9,11 @@ export default async function NewOrganisationPage() {
   await requirePermission('org.manage');
   return (
     <div className="space-y-8">
-      <PageHeader eyebrow="Organisations" title="Onboard an organisation" description="Create the organisation, then invite its first admin. They invite everyone else." />
+      <PageHeader
+        eyebrow="Organisations"
+        title="Onboard an organisation"
+        description="Create the organisation, then invite its first admin. They invite everyone else."
+      />
       <NewOrganisationForm />
     </div>
   );

@@ -1,7 +1,12 @@
 const TZ = 'Asia/Kolkata';
 const LOCALE = 'en-IN';
 
-const dateFmt = new Intl.DateTimeFormat(LOCALE, { timeZone: TZ, day: 'numeric', month: 'short', year: 'numeric' });
+const dateFmt = new Intl.DateTimeFormat(LOCALE, {
+  timeZone: TZ,
+  day: 'numeric',
+  month: 'short',
+  year: 'numeric',
+});
 const dateTimeFmt = new Intl.DateTimeFormat(LOCALE, {
   timeZone: TZ,
   day: 'numeric',
@@ -11,7 +16,12 @@ const dateTimeFmt = new Intl.DateTimeFormat(LOCALE, {
   minute: '2-digit',
   hour12: false,
 });
-const timeFmt = new Intl.DateTimeFormat(LOCALE, { timeZone: TZ, hour: '2-digit', minute: '2-digit', hour12: false });
+const timeFmt = new Intl.DateTimeFormat(LOCALE, {
+  timeZone: TZ,
+  hour: '2-digit',
+  minute: '2-digit',
+  hour12: false,
+});
 
 function parse(value: string | Date): Date | null {
   if (value instanceof Date) return Number.isNaN(value.getTime()) ? null : value;
@@ -59,6 +69,11 @@ export function formatRelative(value: string | Date | null | undefined, now: Dat
 
 /** Today's date in Kolkata as YYYY-MM-DD (for date inputs). */
 export function todayIso(now: Date = new Date()): string {
-  const parts = new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: TZ,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(now);
   return parts;
 }

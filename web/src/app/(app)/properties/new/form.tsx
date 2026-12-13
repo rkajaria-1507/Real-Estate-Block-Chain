@@ -11,12 +11,26 @@ import { createProperty, findLocalities } from './actions';
 type Kind = 'flat' | 'plot' | 'independent_house';
 
 const KINDS: { value: Kind; title: string; body: string }[] = [
-  { value: 'flat', title: 'Flat in Kolkata or a town', body: 'Identified by ward and the municipal assessee or premises number.' },
+  {
+    value: 'flat',
+    title: 'Flat in Kolkata or a town',
+    body: 'Identified by ward and the municipal assessee or premises number.',
+  },
   { value: 'plot', title: 'Rural plot', body: 'Identified by mouza and the LR (or old RS) dag number.' },
-  { value: 'independent_house', title: 'Independent house', body: 'A house on its own land, in a ward or a mouza.' },
+  {
+    value: 'independent_house',
+    title: 'Independent house',
+    body: 'A house on its own land, in a ward or a mouza.',
+  },
 ];
 
-export function AddPropertyForm({ localities: initial, schemes }: { localities: Locality[]; schemes: IdentifierScheme[] }) {
+export function AddPropertyForm({
+  localities: initial,
+  schemes,
+}: {
+  localities: Locality[];
+  schemes: IdentifierScheme[];
+}) {
   const [state, action] = useActionState(createProperty, idleState);
   const v = state.values ?? {};
   const f = state.fields ?? {};
@@ -38,24 +52,35 @@ export function AddPropertyForm({ localities: initial, schemes }: { localities: 
             <label
               key={k.value}
               className={cn(
-                'relative cursor-pointer rounded-lg border bg-card p-4 transition-colors has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-brand',
-                kind === k.value ? 'border-brand ring-1 ring-brand' : 'border-rule hover:border-rule-strong',
+                'bg-card has-[:focus-visible]:outline-brand relative cursor-pointer rounded-lg border p-4 transition-colors has-[:focus-visible]:outline-2',
+                kind === k.value ? 'border-brand ring-brand ring-1' : 'border-rule hover:border-rule-strong',
               )}
             >
-              <input type="radio" name="kind" value={k.value} checked={kind === k.value} onChange={() => setKind(k.value)} className="sr-only" />
+              <input
+                type="radio"
+                name="kind"
+                value={k.value}
+                checked={kind === k.value}
+                onChange={() => setKind(k.value)}
+                className="sr-only"
+              />
               <span className="block font-medium">{k.title}</span>
-              <span className="mt-1 block text-[0.8125rem] leading-relaxed text-ink-muted">{k.body}</span>
+              <span className="text-ink-muted mt-1 block text-[0.8125rem] leading-relaxed">{k.body}</span>
             </label>
           ))}
         </div>
-        {f.kind ? <p className="text-[0.8125rem] font-medium text-danger">{f.kind}</p> : null}
+        {f.kind ? <p className="text-danger text-[0.8125rem] font-medium">{f.kind}</p> : null}
       </fieldset>
 
       <Field
         label="A name you will recognise"
         name="label"
         error={f.label}
-        hint={kind === 'plot' ? 'For example: “Plot, LR dag 1123, Bishnupur”.' : 'For example: “Flat 3C, Lake View Apartments”.'}
+        hint={
+          kind === 'plot'
+            ? 'For example: “Plot, LR dag 1123, Bishnupur”.'
+            : 'For example: “Flat 3C, Lake View Apartments”.'
+        }
       >
         {(p) => <Input {...p} defaultValue={v.label} required maxLength={200} />}
       </Field>
@@ -97,7 +122,7 @@ export function AddPropertyForm({ localities: initial, schemes }: { localities: 
             placeholder="Search by name, then press Enter"
             className="h-9 max-w-xs text-[0.8125rem]"
           />
-          <span aria-live="polite" className="text-[0.8125rem] text-ink-muted">
+          <span aria-live="polite" className="text-ink-muted text-[0.8125rem]">
             {searching ? 'Searching…' : ''}
           </span>
         </div>
@@ -132,9 +157,11 @@ export function AddPropertyForm({ localities: initial, schemes }: { localities: 
       </Field>
 
       <FormMessage state={state} />
-      <div className="flex items-center gap-3 border-t border-rule pt-6">
+      <div className="border-rule flex items-center gap-3 border-t pt-6">
         <SubmitButton pendingLabel="Adding…">Add property</SubmitButton>
-        <p className="text-[0.8125rem] text-ink-muted">If it is already on Dalil, we link the existing property.</p>
+        <p className="text-ink-muted text-[0.8125rem]">
+          If it is already on Dalil, we link the existing property.
+        </p>
       </div>
     </form>
   );

@@ -9,7 +9,11 @@ export type CheckOutcome = { ok: true; result: DocumentCheckResult } | { ok: fal
 
 export async function checkFingerprint(input: string): Promise<CheckOutcome> {
   const sha256 = parseSha256(input);
-  if (!sha256) return { ok: false, message: 'That is not a SHA-256 fingerprint: it should be 64 characters, 0–9 and a–f.' };
+  if (!sha256)
+    return {
+      ok: false,
+      message: 'That is not a SHA-256 fingerprint: it should be 64 characters, 0–9 and a–f.',
+    };
   try {
     const client = await publicApi();
     const result = unwrap(await client.POST('/public/check', { body: { sha256 } }));

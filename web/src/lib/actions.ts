@@ -32,12 +32,22 @@ export function fromError(e: unknown, values?: Record<string, string>): ActionSt
         ok: false,
         values,
         fields: action.fields,
-        message: Object.keys(action.fields).length ? 'Check the highlighted fields.' : problemMessage(e.problem),
+        message: Object.keys(action.fields).length
+          ? 'Check the highlighted fields.'
+          : problemMessage(e.problem),
       };
     case 'forbidden':
-      return { ok: false, values, message: 'Your role does not allow this. Ask an admin of your organisation.' };
+      return {
+        ok: false,
+        values,
+        message: 'Your role does not allow this. Ask an admin of your organisation.',
+      };
     case 'not-found':
-      return { ok: false, values, message: 'That item no longer exists or you cannot see it. Reload the page.' };
+      return {
+        ok: false,
+        values,
+        message: 'That item no longer exists or you cannot see it. Reload the page.',
+      };
     default:
       return { ok: false, values, message: problemMessage(e.problem) };
   }

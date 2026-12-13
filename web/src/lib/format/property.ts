@@ -17,7 +17,13 @@ const SHORT: Record<string, string> = {
 };
 
 function shortLabel(i: Ident): string {
-  return SHORT[i.scheme] ?? i.schemeLabel.replace(/\s*\(.*?\)\s*/g, ' ').replace(/\s+no$/i, '').trim();
+  return (
+    SHORT[i.scheme] ??
+    i.schemeLabel
+      .replace(/\s*\(.*?\)\s*/g, ' ')
+      .replace(/\s+no$/i, '')
+      .trim()
+  );
 }
 
 /**
@@ -28,7 +34,11 @@ function shortLabel(i: Ident): string {
 export function titleParts(p: PropLike): TitlePart[] {
   const isLand = p.kind === 'plot';
   const parts: TitlePart[] = [];
-  if (p.locality) parts.push({ label: isLand ? 'Mouza' : 'Ward', value: p.locality.replace(/\s*\((fictional|sample)\)/i, '').replace(/^Ward\s+/i, '') });
+  if (p.locality)
+    parts.push({
+      label: isLand ? 'Mouza' : 'Ward',
+      value: p.locality.replace(/\s*\((fictional|sample)\)/i, '').replace(/^Ward\s+/i, ''),
+    });
   const order = (i: Ident) => (i.validTo ? 1 : 0);
   for (const i of [...p.identifiers].sort((a, b) => order(a) - order(b))) {
     parts.push({ label: i.validTo ? `${shortLabel(i)} (old)` : shortLabel(i), value: i.value });

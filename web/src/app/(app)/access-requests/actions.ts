@@ -15,7 +15,9 @@ export async function triage(_prev: ActionState, fd: FormData): Promise<ActionSt
   if (!parsed.success) return { ok: false, values, fields: fieldErrors(parsed.error) };
   try {
     const client = await api();
-    unwrap(await client.POST('/access-requests/{id}/triage', { params: { path: { id } }, body: parsed.data }));
+    unwrap(
+      await client.POST('/access-requests/{id}/triage', { params: { path: { id } }, body: parsed.data }),
+    );
   } catch (e) {
     return fromError(e, values);
   }

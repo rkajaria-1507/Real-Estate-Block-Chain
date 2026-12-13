@@ -2,7 +2,13 @@ import { describe, expect, it } from 'vitest';
 import { isProblem, problemAction, problemMessage } from './problem';
 import type { Problem } from './types';
 
-const p = (status: number, code: string, extra: Partial<Problem> = {}): Problem => ({ type: 'about:blank', title: 'T', status, code, ...extra });
+const p = (status: number, code: string, extra: Partial<Problem> = {}): Problem => ({
+  type: 'about:blank',
+  title: 'T',
+  status,
+  code,
+  ...extra,
+});
 
 describe('problemAction', () => {
   it.each([
@@ -20,8 +26,14 @@ describe('problemAction', () => {
   });
 
   it('reads Retry-After for rate limits', () => {
-    expect(problemAction(p(429, 'rate_limited'), '30')).toEqual({ kind: 'rate-limited', retryAfterSeconds: 30 });
-    expect(problemAction(p(429, 'rate_limited'), 'soon')).toEqual({ kind: 'rate-limited', retryAfterSeconds: null });
+    expect(problemAction(p(429, 'rate_limited'), '30')).toEqual({
+      kind: 'rate-limited',
+      retryAfterSeconds: 30,
+    });
+    expect(problemAction(p(429, 'rate_limited'), 'soon')).toEqual({
+      kind: 'rate-limited',
+      retryAfterSeconds: null,
+    });
   });
 
   it('collects field errors', () => {
@@ -38,7 +50,9 @@ describe('problemMessage', () => {
     expect(problemMessage(p(500, 'weird', { detail: 'pq: relation does not exist' }))).not.toMatch(/pq:/);
   });
   it('shows safe client-error details', () => {
-    expect(problemMessage(p(400, 'bad_request', { detail: 'limit must be at most 100' }))).toBe('limit must be at most 100');
+    expect(problemMessage(p(400, 'bad_request', { detail: 'limit must be at most 100' }))).toBe(
+      'limit must be at most 100',
+    );
   });
 });
 

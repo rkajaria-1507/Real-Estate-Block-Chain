@@ -16,7 +16,7 @@ export function SignInForms({ next, email }: { next: string; email?: string }) {
   const [link, linkAction] = useActionState(sendSignInLink, idleState);
   return (
     <Tabs.Root defaultValue="password" className="space-y-6">
-      <Tabs.List aria-label="How to sign in" className="flex border-b border-rule">
+      <Tabs.List aria-label="How to sign in" className="border-rule flex border-b">
         <Tabs.Trigger value="password" className={tabClass}>
           Password
         </Tabs.Trigger>
@@ -28,7 +28,15 @@ export function SignInForms({ next, email }: { next: string; email?: string }) {
         <form action={pwAction} className="space-y-5" noValidate>
           <input type="hidden" name="next" value={next} />
           <Field label="Email" name="email" error={pw.fields?.email}>
-            {(p) => <Input {...p} type="email" autoComplete="username" defaultValue={pw.values?.email ?? email} required />}
+            {(p) => (
+              <Input
+                {...p}
+                type="email"
+                autoComplete="username"
+                defaultValue={pw.values?.email ?? email}
+                required
+              />
+            )}
           </Field>
           <Field label="Password" name="password" error={pw.fields?.password}>
             {(p) => <Input {...p} type="password" autoComplete="current-password" required />}
@@ -53,7 +61,15 @@ export function SignInForms({ next, email }: { next: string; email?: string }) {
             error={link.fields?.email}
             hint="We email you a one-time link. No password needed."
           >
-            {(p) => <Input {...p} type="email" autoComplete="email" defaultValue={link.values?.email ?? email} required />}
+            {(p) => (
+              <Input
+                {...p}
+                type="email"
+                autoComplete="email"
+                defaultValue={link.values?.email ?? email}
+                required
+              />
+            )}
           </Field>
           <FormMessage state={link} />
           <SubmitButton className="w-full" size="lg" pendingLabel="Sending…">

@@ -13,7 +13,12 @@ export async function searchProperties(q: string): Promise<PropertyHit[]> {
     const page = unwrap(await client.GET('/properties', { params: { query: { q: query, limit: 8 } } }));
     return page.items.map((p) => {
       const id = p.identifiers.find((i) => !i.validTo) ?? p.identifiers[0];
-      return { id: p.id, label: p.label, locality: p.locality ?? null, identifier: id ? `${id.schemeLabel} ${id.value}` : null };
+      return {
+        id: p.id,
+        label: p.label,
+        locality: p.locality ?? null,
+        identifier: id ? `${id.schemeLabel} ${id.value}` : null,
+      };
     });
   } catch {
     return [];

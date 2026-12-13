@@ -15,7 +15,7 @@ export function NewOrganisationForm() {
   const [state, action] = useActionState(createOrganisation, idleState);
   if (state.ok) {
     return (
-      <div role="status" className="max-w-2xl space-y-4 rounded-lg border border-brand/25 bg-brand-tint p-6">
+      <div role="status" className="border-brand/25 bg-brand-tint max-w-2xl space-y-4 rounded-lg border p-6">
         <p className="font-medium">{state.message}</p>
         {state.data?.link ? (
           <p className="flex flex-wrap items-center gap-2 text-sm">
@@ -24,7 +24,10 @@ export function NewOrganisationForm() {
           </p>
         ) : null}
         {state.data?.orgId ? (
-          <Link href={`/organisations/${state.data.orgId}`} className="inline-block text-sm font-medium text-brand underline underline-offset-4">
+          <Link
+            href={`/organisations/${state.data.orgId}`}
+            className="text-brand inline-block text-sm font-medium underline underline-offset-4"
+          >
             Open the organisation
           </Link>
         ) : null}
@@ -51,10 +54,24 @@ export function NewOrganisationForm() {
           )}
         </Field>
       </div>
-      <Field label="Short code" name="shortCode" optional error={f.shortCode} hint="2–20 capital letters, digits or underscores. Derived from the name if left empty.">
-        {(p) => <Input {...p} defaultValue={v.shortCode} className="max-w-60 font-mono uppercase" maxLength={20} />}
+      <Field
+        label="Short code"
+        name="shortCode"
+        optional
+        error={f.shortCode}
+        hint="2–20 capital letters, digits or underscores. Derived from the name if left empty."
+      >
+        {(p) => (
+          <Input {...p} defaultValue={v.shortCode} className="max-w-60 font-mono uppercase" maxLength={20} />
+        )}
       </Field>
-      <Field label="First admin’s email" name="adminEmail" optional error={f.adminEmail} hint="We create an invitation for them as admin. You send them the link.">
+      <Field
+        label="First admin’s email"
+        name="adminEmail"
+        optional
+        error={f.adminEmail}
+        hint="We create an invitation for them as admin. You send them the link."
+      >
         {(p) => <Input {...p} type="email" defaultValue={v.adminEmail} autoComplete="off" />}
       </Field>
       <FormMessage state={state} />

@@ -7,13 +7,25 @@ import { cn } from '@/components/ui/cn';
 import { idleState } from '@/lib/action-state';
 import { createSearchRequest } from '../actions';
 
-export function SearchRequestForm({ properties, selected }: { properties: { id: string; label: string }[]; selected?: string }) {
+export function SearchRequestForm({
+  properties,
+  selected,
+}: {
+  properties: { id: string; label: string }[];
+  selected?: string;
+}) {
   const [state, action] = useActionState(createSearchRequest, idleState);
   const v = state.values ?? {};
   const f = state.fields ?? {};
   return (
     <form action={action} className="max-w-2xl space-y-6" noValidate>
-      <Field label="Property" name="propertyId" optional error={f.propertyId} hint="Leave empty if the property is not on Dalil yet and describe it below.">
+      <Field
+        label="Property"
+        name="propertyId"
+        optional
+        error={f.propertyId}
+        hint="Leave empty if the property is not on Dalil yet and describe it below."
+      >
         {(p) => (
           <Select {...p} defaultValue={v.propertyId ?? selected ?? ''}>
             <option value="">Not on Dalil yet</option>
@@ -25,7 +37,13 @@ export function SearchRequestForm({ properties, selected }: { properties: { id: 
           </Select>
         )}
       </Field>
-      <Field label="Address" name="addressText" optional error={f.addressText} hint="Premises number, street, ward and municipality, as far as you know them.">
+      <Field
+        label="Address"
+        name="addressText"
+        optional
+        error={f.addressText}
+        hint="Premises number, street, ward and municipality, as far as you know them."
+      >
         {(p) => <Textarea {...p} rows={2} maxLength={1000} defaultValue={v.addressText} />}
       </Field>
       <Field
@@ -46,11 +64,19 @@ export function SearchRequestForm({ properties, selected }: { properties: { id: 
           ].map((o) => (
             <label
               key={o.value}
-              className={cn('cursor-pointer rounded-lg border border-rule bg-card p-4 has-[:checked]:border-brand has-[:checked]:ring-1 has-[:checked]:ring-brand has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-brand')}
+              className={cn(
+                'border-rule bg-card has-[:checked]:border-brand has-[:checked]:ring-brand has-[:focus-visible]:outline-brand cursor-pointer rounded-lg border p-4 has-[:checked]:ring-1 has-[:focus-visible]:outline-2',
+              )}
             >
-              <input type="radio" name="priority" value={o.value} defaultChecked={(v.priority ?? 'standard') === o.value} className="sr-only" />
+              <input
+                type="radio"
+                name="priority"
+                value={o.value}
+                defaultChecked={(v.priority ?? 'standard') === o.value}
+                className="sr-only"
+              />
               <span className="block font-medium">{o.title}</span>
-              <span className="text-[0.8125rem] text-ink-muted">{o.body}</span>
+              <span className="text-ink-muted text-[0.8125rem]">{o.body}</span>
             </label>
           ))}
         </div>

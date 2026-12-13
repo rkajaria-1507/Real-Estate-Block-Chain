@@ -25,7 +25,9 @@ export function jsonError(status: number, message: string, code = 'bad_request')
 }
 
 export async function requireSession(): Promise<NextResponse | null> {
-  return (await getSession()) ? null : jsonError(401, 'Your session has ended. Sign in again.', 'unauthenticated');
+  return (await getSession())
+    ? null
+    : jsonError(401, 'Your session has ended. Sign in again.', 'unauthenticated');
 }
 
 /** Copies the headers that matter for a file download. */

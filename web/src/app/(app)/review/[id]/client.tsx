@@ -34,30 +34,50 @@ export function ReleaseForm({ id }: { id: string }) {
 const tab =
   'border-b-2 border-transparent px-3 pb-2.5 text-sm text-ink-muted data-[state=active]:border-ink data-[state=active]:font-medium data-[state=active]:text-ink hover:text-ink';
 
-export function DecisionForm({ id, files, today }: { id: string; files: { id: string; filename: string }[]; today: string }) {
+export function DecisionForm({
+  id,
+  files,
+  today,
+}: {
+  id: string;
+  files: { id: string; filename: string }[];
+  today: string;
+}) {
   const [state, action] = useActionState(decide, idleState);
   const f = state.fields ?? {};
   return (
     <Tabs.Root defaultValue="accept" className="space-y-5">
-      <Tabs.List aria-label="Decision" className="flex gap-2 border-b border-rule">
-        <Tabs.Trigger value="accept" className={tab}>Accept</Tabs.Trigger>
-        <Tabs.Trigger value="needs_info" className={tab}>Ask for more</Tabs.Trigger>
-        <Tabs.Trigger value="reject" className={tab}>Reject</Tabs.Trigger>
+      <Tabs.List aria-label="Decision" className="border-rule flex gap-2 border-b">
+        <Tabs.Trigger value="accept" className={tab}>
+          Accept
+        </Tabs.Trigger>
+        <Tabs.Trigger value="needs_info" className={tab}>
+          Ask for more
+        </Tabs.Trigger>
+        <Tabs.Trigger value="reject" className={tab}>
+          Reject
+        </Tabs.Trigger>
       </Tabs.List>
       <Tabs.Content value="accept">
         <form action={action} className="space-y-5" noValidate>
           <input type="hidden" name="id" value={id} />
           <input type="hidden" name="outcome" value="accept" />
-          <p className="text-sm text-ink-muted">
-            Describe each file as a register entry. The record date is the date the document itself shows, not today.
+          <p className="text-ink-muted text-sm">
+            Describe each file as a register entry. The record date is the date the document itself shows, not
+            today.
           </p>
           {files.map((file, i) => (
-            <fieldset key={file.id} className="space-y-4 rounded-md border border-rule p-4">
-              <legend className="px-1 font-mono text-[0.75rem] text-ink-muted">
+            <fieldset key={file.id} className="border-rule space-y-4 rounded-md border p-4">
+              <legend className="text-ink-muted px-1 font-mono text-[0.75rem]">
                 {String(i + 1).padStart(2, '0')} · {file.filename}
               </legend>
               <input type="hidden" name="fileId" value={file.id} />
-              <Field label="Title" name={`title-${file.id}`} error={f[`title-${file.id}`]} hint="e.g. “Deed of conveyance 1234/2009, ADSR Sonarpur”">
+              <Field
+                label="Title"
+                name={`title-${file.id}`}
+                error={f[`title-${file.id}`]}
+                hint="e.g. “Deed of conveyance 1234/2009, ADSR Sonarpur”"
+              >
                 {(p) => <Input {...p} required maxLength={200} />}
               </Field>
               <div className="grid gap-4 sm:grid-cols-2">
@@ -82,18 +102,27 @@ export function DecisionForm({ id, files, today }: { id: string; files: { id: st
             {(p) => <Textarea {...p} rows={3} required maxLength={2000} />}
           </Field>
           <FormMessage state={state} />
-          <SubmitButton variant="secondary" pendingLabel="Sending…">Return to customer</SubmitButton>
+          <SubmitButton variant="secondary" pendingLabel="Sending…">
+            Return to customer
+          </SubmitButton>
         </form>
       </Tabs.Content>
       <Tabs.Content value="reject">
         <form action={action} className="space-y-4" noValidate>
           <input type="hidden" name="id" value={id} />
           <input type="hidden" name="outcome" value="reject" />
-          <Field label="Reason (the customer sees this)" name="reason" error={f.reason} hint="Say what is wrong in plain words, e.g. “Pages 3–5 of the deed are missing.”">
+          <Field
+            label="Reason (the customer sees this)"
+            name="reason"
+            error={f.reason}
+            hint="Say what is wrong in plain words, e.g. “Pages 3–5 of the deed are missing.”"
+          >
             {(p) => <Textarea {...p} rows={3} required maxLength={2000} />}
           </Field>
           <FormMessage state={state} />
-          <SubmitButton variant="danger" pendingLabel="Rejecting…">Reject upload</SubmitButton>
+          <SubmitButton variant="danger" pendingLabel="Rejecting…">
+            Reject upload
+          </SubmitButton>
         </form>
       </Tabs.Content>
     </Tabs.Root>

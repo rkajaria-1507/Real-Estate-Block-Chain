@@ -50,14 +50,22 @@ export function SubmitButton({
 }
 
 /** Form-level status, announced to screen readers. */
-export function FormMessage({ state, className }: { state: { ok: boolean; message?: string }; className?: string }) {
+export function FormMessage({
+  state,
+  className,
+}: {
+  state: { ok: boolean; message?: string };
+  className?: string;
+}) {
   return (
-    <div aria-live="polite" role="status" className={cn(state.message ? '' : 'sr-only', className)}>
+    <div aria-live="polite" role="status" className={state.message ? className : 'sr-only'}>
       {state.message ? (
         <p
           className={cn(
             'rounded-md border px-3 py-2 text-sm',
-            state.ok ? 'border-success/30 bg-success-tint text-ink' : 'border-danger/30 bg-danger-tint text-ink',
+            state.ok
+              ? 'border-success/30 bg-success-tint text-ink'
+              : 'border-danger/30 bg-danger-tint text-ink',
           )}
         >
           {state.message}

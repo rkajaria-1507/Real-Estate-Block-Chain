@@ -19,7 +19,11 @@ export default async function OrganisationPage({ params }: { params: Promise<{ i
   return (
     <div className="space-y-10">
       <PageHeader
-        eyebrow={<Link href="/organisations" className="hover:underline">Organisations</Link>}
+        eyebrow={
+          <Link href="/organisations" className="hover:underline">
+            Organisations
+          </Link>
+        }
         title={org.legalName}
         description={
           <span className="flex items-center gap-2">
@@ -29,7 +33,12 @@ export default async function OrganisationPage({ params }: { params: Promise<{ i
         }
         actions={org.kind !== 'platform' ? <ActiveToggle orgId={org.id} isActive={org.isActive} /> : null}
       />
-      <DataList items={[{ label: 'Created', value: formatDate(org.createdAt) }, { label: 'Active members', value: org.memberCount }]} />
+      <DataList
+        items={[
+          { label: 'Created', value: formatDate(org.createdAt) },
+          { label: 'Active members', value: org.memberCount },
+        ]}
+      />
       <OrgPeople orgId={org.id} isPlatformOrg={org.kind === 'platform'} canManage />
     </div>
   );

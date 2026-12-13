@@ -11,16 +11,19 @@ export default function AuthLayout({ children }: { children: ReactNode }) {
             <Wordmark />
           </Link>
         </header>
-        <main id="main" className="flex flex-1 items-start justify-center px-5 pt-6 pb-16 md:items-center md:pt-0">
+        <main
+          id="main"
+          className="flex flex-1 items-start justify-center px-5 pt-6 pb-16 md:items-center md:pt-0"
+        >
           <div className="w-full max-w-[26rem]">{children}</div>
         </main>
       </div>
-      <aside className="ruled hidden border-l border-rule bg-card-2 lg:flex lg:flex-col lg:justify-end lg:p-10">
-        <blockquote className="space-y-4 bg-card-2/90 py-2">
-          <p className="font-display text-2xl leading-snug text-ink">
+      <aside className="ruled border-rule bg-card-2 hidden border-l lg:flex lg:flex-col lg:justify-end lg:p-10">
+        <blockquote className="bg-card-2/90 space-y-4 py-2">
+          <p className="font-display text-ink text-2xl leading-snug">
             “Matched source X on date Y.” Nothing more, nothing less.
           </p>
-          <p className="text-sm leading-relaxed text-ink-muted">
+          <p className="text-ink-muted text-sm leading-relaxed">
             Dalil records what each source showed and when, and leaves the opinion on title to the advocate.
           </p>
         </blockquote>

@@ -34,12 +34,16 @@ export async function addSourcedDocument(_prev: ActionState, fd: FormData): Prom
   const propertyId = values.propertyId ?? '';
   const parsed = sourcedDocumentSchema.safeParse(values);
   if (!UUID.test(propertyId)) return { ok: false, message: 'Start sourcing with a property first.' };
-  if (!parsed.success) return { ok: false, values, fields: fieldErrors(parsed.error), message: 'Check the highlighted fields.' };
+  if (!parsed.success)
+    return { ok: false, values, fields: fieldErrors(parsed.error), message: 'Check the highlighted fields.' };
   try {
     const client = await api();
     unwrap(
       await client.POST('/properties/{id}/sourced-documents', {
-        params: { path: { id: propertyId }, header: { 'Idempotency-Key': `sourced-${parsed.data.uploadId}` } },
+        params: {
+          path: { id: propertyId },
+          header: { 'Idempotency-Key': `sourced-${parsed.data.uploadId}` },
+        },
         body: parsed.data,
       }),
     );
@@ -62,7 +66,11 @@ export async function closeSourcing(_prev: ActionState, fd: FormData): Promise<A
     unwrap(
       await client.POST('/sourcing/{id}/close', {
         params: { path: { id } },
-        body: { ...rest, sourcingCostPaise: sourcingCostRupees !== undefined ? Math.round(sourcingCostRupees * 100) : undefined },
+        body: {
+          ...rest,
+          sourcingCostPaise:
+            sourcingCostRupees !== undefined ? Math.round(sourcingCostRupees * 100) : undefined,
+        },
       }),
     );
   } catch (e) {

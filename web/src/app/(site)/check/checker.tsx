@@ -30,7 +30,10 @@ export function Checker() {
       setPasted(hex);
       start(async () => setOutcome(await checkFingerprint(hex)));
     } catch {
-      setOutcome({ ok: false, message: 'Your browser could not read that file. Try another browser or paste the fingerprint.' });
+      setOutcome({
+        ok: false,
+        message: 'Your browser could not read that file. Try another browser or paste the fingerprint.',
+      });
     } finally {
       setHashing(false);
     }
@@ -58,8 +61,9 @@ export function Checker() {
         <FileUp size={28} className="text-ink-muted" aria-hidden />
         <div className="space-y-1">
           <p className="font-display text-xl">Drop a file here</p>
-          <p className="text-sm text-ink-muted">
-            It is fingerprinted in this browser. <strong className="font-medium text-ink">The file never leaves your device.</strong>
+          <p className="text-ink-muted text-sm">
+            It is fingerprinted in this browser.{' '}
+            <strong className="text-ink font-medium">The file never leaves your device.</strong>
           </p>
         </div>
         <input
@@ -78,7 +82,7 @@ export function Checker() {
           Choose a file
         </Button>
         {fileInfo ? (
-          <p className="font-mono text-xs text-ink-muted">
+          <p className="text-ink-muted font-mono text-xs">
             {fileInfo.name} · {formatBytes(fileInfo.size)}
           </p>
         ) : null}
@@ -113,13 +117,15 @@ export function Checker() {
       </form>
 
       <div aria-live="polite" role="status">
-        {hashing ? <p className="text-sm text-ink-muted">Computing the fingerprint…</p> : null}
-        {pending ? <p className="text-sm text-ink-muted">Looking it up in the ledger…</p> : null}
+        {hashing ? <p className="text-ink-muted text-sm">Computing the fingerprint…</p> : null}
+        {pending ? <p className="text-ink-muted text-sm">Looking it up in the ledger…</p> : null}
         {!busy && outcome ? (
           outcome.ok ? (
             <CheckResult result={outcome.result} />
           ) : (
-            <p className="rounded-md border border-danger/30 bg-danger-tint px-4 py-3 text-sm">{outcome.message}</p>
+            <p className="border-danger/30 bg-danger-tint rounded-md border px-4 py-3 text-sm">
+              {outcome.message}
+            </p>
           )
         ) : null}
       </div>

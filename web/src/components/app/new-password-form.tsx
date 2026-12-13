@@ -18,7 +18,14 @@ export function NewPasswordForm({
   return (
     <form action={formAction} className="space-y-5" noValidate>
       {/* Lets password managers attach the new password to the right account. */}
-      <input type="email" name="username" autoComplete="username" defaultValue={email ?? ''} hidden readOnly />
+      <input
+        type="email"
+        name="username"
+        autoComplete="username"
+        defaultValue={email ?? ''}
+        hidden
+        readOnly
+      />
       <Field label="New password" name="password" error={state.fields?.password}>
         {(p) => <Input {...p} type="password" autoComplete="new-password" minLength={12} required />}
       </Field>

@@ -6,8 +6,8 @@ export default function Forbidden() {
       <p className="eyebrow">403 · Not permitted</p>
       <h1 className="font-display text-3xl font-medium">Your role does not include this.</h1>
       <p className="text-ink-muted">
-        You are signed in, but this part of Dalil needs a different role. An admin of your organisation can change roles
-        under Organisation settings.
+        You are signed in, but this part of Dalil needs a different role. An admin of your organisation can
+        change roles under Organisation settings.
       </p>
       <div>
         <ButtonLink href="/desk" variant="secondary">

@@ -20,5 +20,13 @@ export default defineConfig([
     files: ['e2e/**', 'scripts/**', '**/*.test.{ts,tsx}'],
     rules: { 'no-console': 'off' },
   },
-  globalIgnores(['.next/**', 'out/**', 'build/**', 'next-env.d.ts', 'src/lib/api/schema.d.ts', 'playwright-report/**', 'test-results/**']),
+  globalIgnores([
+    '.next/**',
+    'out/**',
+    'build/**',
+    'next-env.d.ts',
+    'src/lib/api/schema.d.ts',
+    'playwright-report/**',
+    'test-results/**',
+  ]),
 ]);

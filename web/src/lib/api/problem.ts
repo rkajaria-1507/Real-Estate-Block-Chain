@@ -23,7 +23,8 @@ export function isProblem(value: unknown): value is Problem {
 }
 
 const MESSAGES: Record<string, string> = {
-  invitation_invalid: 'This invitation link has expired, been used or been withdrawn. Ask whoever invited you for a new one.',
+  invitation_invalid:
+    'This invitation link has expired, been used or been withdrawn. Ask whoever invited you for a new one.',
   invitation_email_mismatch:
     'You are signed in with a different email address from the one this invitation was sent to. Sign out and use the invited address.',
   email_not_verified: 'Confirm your email address first: open the link we emailed you, then try again.',
@@ -32,12 +33,15 @@ const MESSAGES: Record<string, string> = {
   self_action: 'You cannot do this to your own account. Ask another admin.',
   upload_incomplete: 'Some parts of the file did not arrive. Try the upload again.',
   upload_size_mismatch: 'The file changed size while uploading. Choose it again and retry.',
-  upload_hash_mismatch: 'The file changed while uploading (its fingerprint no longer matches). Choose it again and retry.',
+  upload_hash_mismatch:
+    'The file changed while uploading (its fingerprint no longer matches). Choose it again and retry.',
   upload_type_not_allowed: 'Only PDF, JPEG, PNG or TIFF files can be uploaded.',
   upload_consumed: 'This upload has already been attached to something else.',
   payload_too_large: 'That file is larger than 25 MB. Scan at a lower resolution or split it.',
-  idempotency_conflict: 'This action was already submitted with different details. Reload the page and try again.',
-  not_anchored: 'The proof is not ready yet: no witness has confirmed the checkpoint covering this record. Check again in about ten minutes.',
+  idempotency_conflict:
+    'This action was already submitted with different details. Reload the page and try again.',
+  not_anchored:
+    'The proof is not ready yet: no witness has confirmed the checkpoint covering this record. Check again in about ten minutes.',
   internal: 'Something went wrong on our side. It has been logged; please try again in a minute.',
 };
 

@@ -27,7 +27,9 @@ export default async function DocumentPage({
   const canUnlock = can(me, 'document.unlock') && !detail.canOpen;
   const [quote, log] = await Promise.all([
     canUnlock ? load(client.GET('/documents/{id}/quote', { params: { path: { id } } })) : null,
-    detail.canOpen ? load(client.GET('/documents/{id}/access-log', { params: { path: { id }, query: { limit: 10 } } })) : null,
+    detail.canOpen
+      ? load(client.GET('/documents/{id}/access-log', { params: { path: { id }, query: { limit: 10 } } }))
+      : null,
   ]);
 
   return (
@@ -48,7 +50,11 @@ export default async function DocumentPage({
             <span>
               {d.sourceLabel}, as of {formatDate(d.recordAsOf)}
             </span>
-            <Freshness updatesWaiting={d.updatesWaiting} latestAsOf={d.latestAsOf} recordAsOf={d.recordAsOf} />
+            <Freshness
+              updatesWaiting={d.updatesWaiting}
+              latestAsOf={d.latestAsOf}
+              recordAsOf={d.recordAsOf}
+            />
           </span>
         }
         actions={
@@ -70,18 +76,20 @@ export default async function DocumentPage({
       />
       {sp.download === 'failed' ? (
         <Notice tone="danger" role="alert" title="The download did not start">
-          The file could not be fetched just now. Try again in a minute; if it keeps failing, the document may have been withdrawn.
+          The file could not be fetched just now. Try again in a minute; if it keeps failing, the document may
+          have been withdrawn.
         </Notice>
       ) : null}
       {d.withdrawnAt ? (
         <Notice tone="danger" title={`No longer available since ${formatDate(d.withdrawnAt)}`}>
-          This document was withdrawn. Its ledger history and your unlock record stay, but the file can no longer be opened.
+          This document was withdrawn. Its ledger history and your unlock record stay, but the file can no
+          longer be opened.
         </Notice>
       ) : null}
       {d.updatesWaiting > 0 ? (
         <Notice tone="amber" title="A newer copy of this record exists">
-          The source showed a newer version on {formatDate(d.latestAsOf)}. This copy is as of {formatDate(d.recordAsOf)}.
-          Open the property to unlock the newer one.
+          The source showed a newer version on {formatDate(d.latestAsOf)}. This copy is as of{' '}
+          {formatDate(d.recordAsOf)}. Open the property to unlock the newer one.
         </Notice>
       ) : null}
 
@@ -92,10 +100,16 @@ export default async function DocumentPage({
               { label: 'Source', value: d.sourceLabel },
               { label: 'Custodian', value: d.custodian },
               { label: 'How we got it', value: retrievalLabel(d.retrievalMethod) },
-              { label: 'Source reference', value: d.sourceRecordRef ? <span className="font-mono">{d.sourceRecordRef}</span> : '—' },
+              {
+                label: 'Source reference',
+                value: d.sourceRecordRef ? <span className="font-mono">{d.sourceRecordRef}</span> : '—',
+              },
               { label: 'Record as of', value: formatDate(d.recordAsOf) },
               { label: 'Obtained', value: formatDateTime(d.retrievedAt) },
-              { label: 'File', value: `${d.mediaType.replace('application/', '').replace('image/', '').toUpperCase()} · ${formatBytes(d.sizeBytes)}` },
+              {
+                label: 'File',
+                value: `${d.mediaType.replace('application/', '').replace('image/', '').toUpperCase()} · ${formatBytes(d.sizeBytes)}`,
+              },
               {
                 label: 'Your access',
                 value: d.owned ? (
@@ -108,20 +122,30 @@ export default async function DocumentPage({
               },
             ]}
           />
-          <p className="text-[0.8125rem] leading-relaxed text-ink-muted">
-            This record states what {d.sourceLabel} showed on {formatDate(d.recordAsOf)}. It is not a title opinion.
+          <p className="text-ink-muted text-[0.8125rem] leading-relaxed">
+            This record states what {d.sourceLabel} showed on {formatDate(d.recordAsOf)}. It is not a title
+            opinion.
           </p>
         </Section>
-        <IntegrityPanel integrity={detail.integrity} proofHref={detail.canOpen ? `/api/documents/${id}/proof` : undefined} />
+        <IntegrityPanel
+          integrity={detail.integrity}
+          proofHref={detail.canOpen ? `/api/documents/${id}/proof` : undefined}
+        />
       </div>
 
       {log ? (
-        <Section id="access" title="Access log" description="Every view and download, as your organisation can see it.">
+        <Section
+          id="access"
+          title="Access log"
+          description="Every view and download, as your organisation can see it."
+        >
           {log.items.length ? (
-            <ul className="divide-y divide-rule rounded-lg border border-rule bg-card text-sm">
+            <ul className="divide-rule border-rule bg-card divide-y rounded-lg border text-sm">
               {log.items.map((a, i) => (
                 <li key={i} className="grid gap-1 px-5 py-3 sm:grid-cols-[12rem_6rem_1fr]">
-                  <span className="font-mono text-[0.8125rem] text-ink-muted tabular">{formatDateTime(a.at)}</span>
+                  <span className="text-ink-muted tabular font-mono text-[0.8125rem]">
+                    {formatDateTime(a.at)}
+                  </span>
                   <span className="capitalize">{a.action}</span>
                   <span className="text-ink-muted">
                     {a.organisation} · {a.purpose}
@@ -130,7 +154,7 @@ export default async function DocumentPage({
               ))}
             </ul>
           ) : (
-            <p className="text-sm text-ink-muted">Nobody has opened this document yet.</p>
+            <p className="text-ink-muted text-sm">Nobody has opened this document yet.</p>
           )}
         </Section>
       ) : null}

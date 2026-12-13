@@ -32,7 +32,10 @@ const audiences = [
 ];
 
 const never = [
-  { title: 'No Aadhaar', body: 'We never ask for, store or process Aadhaar numbers. PAN, where a lender needs it, is kept only as a keyed hash.' },
+  {
+    title: 'No Aadhaar',
+    body: 'We never ask for, store or process Aadhaar numbers. PAN, where a lender needs it, is kept only as a keyed hash.',
+  },
   {
     title: 'No pass or fail on title',
     body: 'Indian title is presumptive. We say “matched source X on date Y” or “not found as of date”, never that a title is clear or safe. That judgement stays with your advocate.',
@@ -50,17 +53,17 @@ const never = [
 export default function HomePage() {
   return (
     <>
-      <section className="border-b border-rule">
+      <section className="border-rule border-b">
         <div className="mx-auto grid max-w-6xl items-center gap-12 px-5 py-16 md:px-8 md:py-24 lg:grid-cols-[1.1fr_1fr]">
           <div className="space-y-7">
             <p className="eyebrow">Property records · {brand.region}</p>
             <h1 className="font-display text-[2.6rem] leading-[1.04] font-medium tracking-tight sm:text-[3.4rem]">
               Every property document, with a record of where it came from and proof it has not changed.
             </h1>
-            <p className="max-w-xl text-[1.0625rem] leading-relaxed text-ink-muted">
-              Dalil keeps the deeds, khatians and mutation records behind a Kolkata flat or a rural plot in one register.
-              Each one is fingerprinted the moment it arrives and witnessed outside our systems, so anyone can later
-              check it is the same file.
+            <p className="text-ink-muted max-w-xl text-[1.0625rem] leading-relaxed">
+              Dalil keeps the deeds, khatians and mutation records behind a Kolkata flat or a rural plot in
+              one register. Each one is fingerprinted the moment it arrives and witnessed outside our systems,
+              so anyone can later check it is the same file.
             </p>
             <div className="flex flex-wrap gap-3">
               <ButtonLink href="/request-access" size="lg">
@@ -70,7 +73,7 @@ export default function HomePage() {
                 Check a document
               </ButtonLink>
             </div>
-            <p className="text-[0.8125rem] text-ink-muted">
+            <p className="text-ink-muted text-[0.8125rem]">
               Invitation only during launch. Law firms and lenders in West Bengal first.
             </p>
           </div>
@@ -87,8 +90,8 @@ export default function HomePage() {
             </h2>
           </div>
           <p className="text-ink-muted md:pb-1">
-            None of this asks you to trust us. The proof for a document can be checked with free tools and a public
-            blockchain explorer, even if Dalil disappeared tomorrow.{' '}
+            None of this asks you to trust us. The proof for a document can be checked with free tools and a
+            public blockchain explorer, even if Dalil disappeared tomorrow.{' '}
             <Link href="/how-it-works" className="text-brand underline underline-offset-4">
               How it works, in detail
             </Link>
@@ -97,7 +100,7 @@ export default function HomePage() {
         <Trail />
       </section>
 
-      <section className="border-y border-rule bg-card-2" aria-labelledby="who-title">
+      <section className="border-rule bg-card-2 border-y" aria-labelledby="who-title">
         <div className="mx-auto max-w-6xl space-y-10 px-5 py-20 md:px-8">
           <div className="space-y-3">
             <p className="eyebrow">Who it is for</p>
@@ -107,12 +110,15 @@ export default function HomePage() {
           </div>
           <div className="grid gap-x-10 gap-y-12 md:grid-cols-2">
             {audiences.map((a) => (
-              <article key={a.who} className="grid grid-cols-[6.5rem_1fr] gap-5 border-t border-ink/80 pt-5">
-                <h3 className="font-mono text-xs tracking-[0.12em] text-ink-muted uppercase">{a.who}</h3>
+              <article key={a.who} className="border-ink/80 grid grid-cols-[6.5rem_1fr] gap-5 border-t pt-5">
+                <h3 className="text-ink-muted font-mono text-xs tracking-[0.12em] uppercase">{a.who}</h3>
                 <div className="space-y-2">
                   <p className="font-display text-xl leading-snug">{a.line}</p>
-                  <p className="text-[0.9375rem] leading-relaxed text-ink-muted">{a.body}</p>
-                  <Link href={a.href} className="inline-block pt-1 text-sm font-medium text-brand hover:underline">
+                  <p className="text-ink-muted text-[0.9375rem] leading-relaxed">{a.body}</p>
+                  <Link
+                    href={a.href}
+                    className="text-brand inline-block pt-1 text-sm font-medium hover:underline"
+                  >
                     Read more <span aria-hidden>→</span>
                   </Link>
                 </div>
@@ -129,24 +135,25 @@ export default function HomePage() {
             Rules we wrote down before we wrote code.
           </h2>
         </div>
-        <ul className="grid gap-px overflow-hidden rounded-lg border border-rule bg-rule sm:grid-cols-2 lg:grid-cols-4">
+        <ul className="border-rule bg-rule grid gap-px overflow-hidden rounded-lg border sm:grid-cols-2 lg:grid-cols-4">
           {never.map((n) => (
-            <li key={n.title} className="space-y-2 bg-card p-6">
+            <li key={n.title} className="bg-card space-y-2 p-6">
               <h3 className="font-display text-lg font-medium">{n.title}</h3>
-              <p className="text-sm leading-relaxed text-ink-muted">{n.body}</p>
+              <p className="text-ink-muted text-sm leading-relaxed">{n.body}</p>
             </li>
           ))}
         </ul>
       </section>
 
       <section className="mx-auto max-w-6xl px-5 md:px-8" aria-labelledby="cta-title">
-        <div className="grid gap-6 rounded-lg border border-brand/20 bg-brand-tint p-8 md:grid-cols-[1fr_auto] md:items-center md:p-10">
+        <div className="border-brand/20 bg-brand-tint grid gap-6 rounded-lg border p-8 md:grid-cols-[1fr_auto] md:items-center md:p-10">
           <div className="space-y-2">
             <h2 id="cta-title" className="font-display text-2xl font-medium">
               Holding a document someone says came from Dalil?
             </h2>
             <p className="text-ink-muted">
-              Drop it on the check page. It is fingerprinted in your browser; the file never leaves your device.
+              Drop it on the check page. It is fingerprinted in your browser; the file never leaves your
+              device.
             </p>
           </div>
           <ButtonLink href="/check" size="lg">

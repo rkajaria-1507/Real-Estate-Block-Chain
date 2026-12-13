@@ -14,7 +14,12 @@ export function TriageForm({ id, status }: { id: string; status: string }) {
       <label htmlFor={`st-${id}`} className="sr-only">
         Status
       </label>
-      <Select id={`st-${id}`} name="status" defaultValue={status === 'new' ? 'contacted' : status} className="h-8 w-36 text-[0.8125rem]">
+      <Select
+        id={`st-${id}`}
+        name="status"
+        defaultValue={status === 'new' ? 'contacted' : status}
+        className="h-8 w-36 text-[0.8125rem]"
+      >
         <option value="contacted">Contacted</option>
         <option value="invited">Invited</option>
         <option value="declined">Declined</option>
@@ -23,7 +28,13 @@ export function TriageForm({ id, status }: { id: string; status: string }) {
       <label htmlFor={`nt-${id}`} className="sr-only">
         Note
       </label>
-      <Input id={`nt-${id}`} name="note" placeholder="Note (staff only)" className="h-8 w-56 text-[0.8125rem]" maxLength={2000} />
+      <Input
+        id={`nt-${id}`}
+        name="note"
+        placeholder="Note (staff only)"
+        className="h-8 w-56 text-[0.8125rem]"
+        maxLength={2000}
+      />
       <SubmitButton variant="secondary" size="sm" pendingLabel="Saving…">
         Save
       </SubmitButton>

@@ -30,11 +30,11 @@ const cols = [
 
 export function SiteFooter() {
   return (
-    <footer className="mt-24 border-t border-rule bg-card-2">
+    <footer className="border-rule bg-card-2 mt-24 border-t">
       <div className="mx-auto grid max-w-6xl gap-10 px-5 py-12 md:grid-cols-[1.4fr_repeat(3,1fr)] md:px-8">
         <div className="space-y-3">
           <Wordmark />
-          <p className="max-w-xs text-sm leading-relaxed text-ink-muted">
+          <p className="text-ink-muted max-w-xs text-sm leading-relaxed">
             {brand.nameBengali} — a deed. Property records for {brand.region}, with a trail anyone can check.
           </p>
         </div>
@@ -53,8 +53,8 @@ export function SiteFooter() {
           </nav>
         ))}
       </div>
-      <div className="border-t border-rule">
-        <p className="mx-auto max-w-6xl px-5 py-5 text-[0.8125rem] leading-relaxed text-ink-muted md:px-8">
+      <div className="border-rule border-t">
+        <p className="text-ink-muted mx-auto max-w-6xl px-5 py-5 text-[0.8125rem] leading-relaxed md:px-8">
           Dalil states what a source showed and when. It does not give title opinions and does not replace an
           advocate&apos;s search report.
         </p>

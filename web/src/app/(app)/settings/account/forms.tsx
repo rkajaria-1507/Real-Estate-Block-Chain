@@ -11,7 +11,12 @@ export function RemoveFactor({ factorId, name }: { factorId: string; name: strin
     <form
       action={action}
       onSubmit={(e) => {
-        if (!window.confirm(`Remove “${name}”? You will need to set up a new authenticator if your role requires one.`)) e.preventDefault();
+        if (
+          !window.confirm(
+            `Remove “${name}”? You will need to set up a new authenticator if your role requires one.`,
+          )
+        )
+          e.preventDefault();
       }}
     >
       <input type="hidden" name="factorId" value={factorId} />

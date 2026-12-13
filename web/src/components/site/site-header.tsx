@@ -13,7 +13,7 @@ export const siteNav = [
 
 export function SiteHeader() {
   return (
-    <header className="border-b border-rule bg-paper/95">
+    <header className="border-rule bg-paper/95 border-b">
       <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-6 px-5 md:px-8">
         <Link href="/" aria-label="Dalil home" className="rounded-sm">
           <Wordmark />
@@ -23,7 +23,7 @@ export function SiteHeader() {
             <Link
               key={n.href}
               href={n.href}
-              className="rounded-md px-3 py-2 text-sm text-ink-muted transition-colors hover:bg-card hover:text-ink"
+              className="text-ink-muted hover:bg-card hover:text-ink rounded-md px-3 py-2 text-sm transition-colors"
             >
               {n.label}
             </Link>

@@ -41,7 +41,7 @@ export function UnlockButton({
       <form action={action} className="space-y-5">
         <input type="hidden" name="id" value={id} />
         <input type="hidden" name="idempotencyKey" value={key} />
-        <dl className="divide-y divide-rule rounded-md border border-rule">
+        <dl className="divide-rule border-rule divide-y rounded-md border">
           <div className="flex justify-between gap-4 px-4 py-3 text-sm">
             <dt className="text-ink-muted">Document</dt>
             <dd className="text-right font-medium">{title}</dd>
@@ -50,12 +50,12 @@ export function UnlockButton({
             <dt className="text-ink-muted">Price</dt>
             <dd className="text-right">
               <span className="font-medium">{price}</span>
-              {priceNote ? <span className="block text-[0.8125rem] text-ink-muted">{priceNote}</span> : null}
+              {priceNote ? <span className="text-ink-muted block text-[0.8125rem]">{priceNote}</span> : null}
             </dd>
           </div>
         </dl>
         {!allowed ? (
-          <p role="alert" className="rounded-md border border-danger/30 bg-danger-tint px-3 py-2 text-sm">
+          <p role="alert" className="border-danger/30 bg-danger-tint rounded-md border px-3 py-2 text-sm">
             {denyReason ?? 'Your organisation cannot unlock this document.'}
           </p>
         ) : null}

@@ -7,10 +7,20 @@ import { idleState } from '@/lib/action-state';
 import { roleLabel } from '@/lib/format/text';
 import { changeRole, deactivateMember, revokeInvitation } from './actions';
 
-export function RoleForm({ orgId, actorId, role, roles }: { orgId: string; actorId: string; role: string; roles: string[] }) {
+export function RoleForm({
+  orgId,
+  actorId,
+  role,
+  roles,
+}: {
+  orgId: string;
+  actorId: string;
+  role: string;
+  roles: string[];
+}) {
   const [state, action] = useActionState(changeRole, idleState);
   return (
-    <form action={action} className="flex flex-wrap items-center gap-2">
+    <form action={action} className="grid grid-cols-[auto_auto] items-center gap-2">
       <input type="hidden" name="orgId" value={orgId} />
       <input type="hidden" name="actorId" value={actorId} />
       <label className="sr-only" htmlFor={`role-${actorId}`}>
@@ -26,7 +36,7 @@ export function RoleForm({ orgId, actorId, role, roles }: { orgId: string; actor
       <SubmitButton variant="ghost" size="sm" pendingLabel="Saving…">
         Save
       </SubmitButton>
-      <FormMessage state={state} className="w-full" />
+      <FormMessage state={state} className="col-span-2" />
     </form>
   );
 }
@@ -37,7 +47,8 @@ export function DeactivateForm({ orgId, actorId, name }: { orgId: string; actorI
     <form
       action={action}
       onSubmit={(e) => {
-        if (!window.confirm(`Remove ${name}'s access? They lose access on their next request.`)) e.preventDefault();
+        if (!window.confirm(`Remove ${name}'s access? They lose access on their next request.`))
+          e.preventDefault();
       }}
     >
       <input type="hidden" name="orgId" value={orgId} />

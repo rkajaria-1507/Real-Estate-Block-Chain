@@ -22,15 +22,15 @@ export default async function MfaPage({ searchParams }: { searchParams: Promise<
         <h1 className="font-display text-[2rem] leading-tight font-medium">
           {needsChallenge ? 'Enter your code' : 'Set up an authenticator'}
         </h1>
-        <p className="text-sm leading-relaxed text-ink-muted">
+        <p className="text-ink-muted text-sm leading-relaxed">
           {needsChallenge
             ? 'Open your authenticator app and enter the current code for Dalil.'
             : 'Admins and Dalil staff sign in with a second factor, so a stolen password alone cannot open your organisation’s records.'}
         </p>
       </div>
       {needsChallenge ? <ChallengeForm next={next} /> : <EnrolForm next={next} />}
-      <form action="/auth/sign-out" method="post" className="border-t border-rule pt-5">
-        <button type="submit" className="text-sm text-ink-muted underline underline-offset-4 hover:text-ink">
+      <form action="/auth/sign-out" method="post" className="border-rule border-t pt-5">
+        <button type="submit" className="text-ink-muted hover:text-ink text-sm underline underline-offset-4">
           Sign out instead
         </button>
       </form>

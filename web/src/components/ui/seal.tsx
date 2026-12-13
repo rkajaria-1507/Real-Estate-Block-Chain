@@ -29,7 +29,15 @@ export function Seal({
       focusable="false"
     >
       <circle cx="24" cy="24" r="22" fill="none" stroke="currentColor" strokeWidth="1.5" />
-      <circle cx="24" cy="24" r="18.5" fill="none" stroke="currentColor" strokeWidth="0.75" strokeDasharray="1.2 2.2" />
+      <circle
+        cx="24"
+        cy="24"
+        r="18.5"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="0.75"
+        strokeDasharray="1.2 2.2"
+      />
       <circle cx="24" cy="24" r="14" fill="none" stroke="currentColor" strokeWidth="1.25" />
       <path
         d="M17.5 24.5l4.2 4.2 8.8-9.4"
@@ -50,7 +58,9 @@ export function Wordmark({ className }: { className?: string }) {
   return (
     <span className={cn('inline-flex items-center gap-2', className)}>
       <Seal size={22} />
-      <span className="font-display text-[1.35rem] leading-none font-semibold tracking-tight text-ink">{brand.name}</span>
+      <span className="font-display text-ink text-[1.35rem] leading-none font-semibold tracking-tight">
+        {brand.name}
+      </span>
     </span>
   );
 }

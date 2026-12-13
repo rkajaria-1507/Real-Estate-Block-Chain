@@ -11,17 +11,20 @@ export function MobileNav({ items }: { items: { href: string; label: string }[] 
   return (
     <Dialog.Root open={open} onOpenChange={setOpen}>
       <Dialog.Trigger
-        className="inline-flex size-10 items-center justify-center rounded-md text-ink hover:bg-card lg:hidden"
+        className="text-ink hover:bg-card inline-flex size-10 items-center justify-center rounded-md lg:hidden"
         aria-label="Open menu"
       >
         <Menu size={20} aria-hidden />
       </Dialog.Trigger>
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-40 bg-ink/30" />
-        <Dialog.Content className="fixed inset-y-0 right-0 z-50 flex w-[min(22rem,90vw)] flex-col gap-6 border-l border-rule bg-paper p-6">
+        <Dialog.Overlay className="bg-ink/30 fixed inset-0 z-40" />
+        <Dialog.Content className="border-rule bg-paper fixed inset-y-0 right-0 z-50 flex w-[min(22rem,90vw)] flex-col gap-6 border-l p-6">
           <div className="flex items-center justify-between">
             <Dialog.Title className="font-display text-lg">Menu</Dialog.Title>
-            <Dialog.Close className="inline-flex size-9 items-center justify-center rounded-md hover:bg-card" aria-label="Close menu">
+            <Dialog.Close
+              className="hover:bg-card inline-flex size-9 items-center justify-center rounded-md"
+              aria-label="Close menu"
+            >
               <X size={18} aria-hidden />
             </Dialog.Close>
           </div>
@@ -32,14 +35,18 @@ export function MobileNav({ items }: { items: { href: string; label: string }[] 
                 key={n.href}
                 href={n.href}
                 onClick={() => setOpen(false)}
-                className="border-b border-rule py-3 text-base text-ink"
+                className="border-rule text-ink border-b py-3 text-base"
               >
                 {n.label}
               </Link>
             ))}
           </nav>
           <div className="mt-auto flex flex-col gap-2">
-            <Link href="/request-access" onClick={() => setOpen(false)} className={buttonClass('primary', 'lg')}>
+            <Link
+              href="/request-access"
+              onClick={() => setOpen(false)}
+              className={buttonClass('primary', 'lg')}
+            >
               Request access
             </Link>
             <Link href="/sign-in" onClick={() => setOpen(false)} className={buttonClass('secondary', 'lg')}>

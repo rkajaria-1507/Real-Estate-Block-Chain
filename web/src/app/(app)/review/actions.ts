@@ -15,7 +15,8 @@ export async function claimNext(_prev: ActionState): Promise<ActionState> {
     const client = await api();
     id = unwrap(await client.POST('/review/claim-next')).id;
   } catch (e) {
-    if (e instanceof ApiError && e.problem.status === 404) return { ok: false, message: 'Nothing is waiting. The queue is empty.' };
+    if (e instanceof ApiError && e.problem.status === 404)
+      return { ok: false, message: 'Nothing is waiting. The queue is empty.' };
     return fromError(e);
   }
   redirect(`/review/${id}`);
@@ -72,7 +73,8 @@ export async function decide(_prev: ActionState, fd: FormData): Promise<ActionSt
       const [k, idx, field] = issue.path;
       if (k === 'files' && typeof idx === 'number') {
         const fid = fileIds[idx];
-        const name = field === 'title' ? `title-${fid}` : field === 'recordAsOf' ? `asof-${fid}` : `ref-${fid}`;
+        const name =
+          field === 'title' ? `title-${fid}` : field === 'recordAsOf' ? `asof-${fid}` : `ref-${fid}`;
         fields[name] = issue.message;
       }
     }

@@ -9,7 +9,7 @@ export default function ForgotPage() {
     <div className="space-y-8">
       <div className="space-y-2">
         <h1 className="font-display text-[2rem] leading-tight font-medium">Reset your password</h1>
-        <p className="text-sm text-ink-muted">We will email you a link to choose a new password.</p>
+        <p className="text-ink-muted text-sm">We will email you a link to choose a new password.</p>
       </div>
       <ForgotForm />
       <p className="text-sm">

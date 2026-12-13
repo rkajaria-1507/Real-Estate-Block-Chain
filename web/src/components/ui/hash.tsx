@@ -44,10 +44,10 @@ export function Hash({
             <button
               type="button"
               onClick={copy ? onCopy : undefined}
-              className="group inline-flex max-w-full items-center gap-1 rounded-sm bg-card-2 px-1 py-0.5 text-left hover:bg-brand-tint"
+              className="group bg-card-2 hover:bg-brand-tint inline-flex max-w-full items-center gap-1 rounded-sm px-1 py-0.5 text-left"
             >
               <span className="sr-only">{label}: </span>
-              <code className="truncate font-mono text-[0.8125rem] text-ink">{short}</code>
+              <code className="text-ink truncate font-mono text-[0.8125rem]">{short}</code>
               <span className="sr-only">{`, full value ${value}${copy ? '. Activate to copy.' : ''}`}</span>
               {copy ? (
                 <span aria-hidden="true" className="text-ink-muted group-hover:text-brand">
@@ -60,7 +60,7 @@ export function Hash({
             <Tooltip.Content
               side="top"
               sideOffset={6}
-              className="z-50 max-w-[min(90vw,36rem)] rounded-md border border-rule bg-card px-2.5 py-1.5 font-mono text-xs break-all text-ink shadow-hair"
+              className="border-rule bg-card text-ink shadow-hair z-50 max-w-[min(90vw,36rem)] rounded-md border px-2.5 py-1.5 font-mono text-xs break-all"
             >
               {value}
             </Tooltip.Content>

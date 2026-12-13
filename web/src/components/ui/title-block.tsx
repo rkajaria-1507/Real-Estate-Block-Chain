@@ -22,7 +22,7 @@ export function TitleBlock({
   return (
     <dl
       className={cn(
-        'overflow-x-auto rounded-md border border-rule bg-card-2 font-mono',
+        'border-rule bg-card-2 overflow-x-auto rounded-md border font-mono',
         vertical ? 'grid w-full' : 'inline-grid auto-cols-max grid-flow-col',
         compact ? 'text-[0.75rem]' : 'text-[0.8125rem]',
         className,
@@ -31,9 +31,13 @@ export function TitleBlock({
       {parts.map((p, i) => (
         <div
           key={i}
-          className={cn('border-rule px-3', compact ? 'py-1' : 'py-1.5', i > 0 && (vertical ? 'border-t' : 'border-l'))}
+          className={cn(
+            'border-rule px-3',
+            compact ? 'py-1' : 'py-1.5',
+            i > 0 && (vertical ? 'border-t' : 'border-l'),
+          )}
         >
-          <dt className="text-[0.625rem] tracking-[0.1em] text-ink-muted uppercase">{p.label}</dt>
+          <dt className="text-ink-muted text-[0.625rem] tracking-[0.1em] uppercase">{p.label}</dt>
           <dd className="text-ink tabular">{p.value}</dd>
         </div>
       ))}

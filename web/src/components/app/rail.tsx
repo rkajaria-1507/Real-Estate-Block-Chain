@@ -31,7 +31,15 @@ const icons: Record<IconName, LucideIcon> = {
   access: UserPlus,
 };
 
-export function NavList({ items, label, onNavigate }: { items: NavItem[]; label: string; onNavigate?: () => void }) {
+export function NavList({
+  items,
+  label,
+  onNavigate,
+}: {
+  items: NavItem[];
+  label: string;
+  onNavigate?: () => void;
+}) {
   const pathname = usePathname();
   if (!items.length) return null;
   return (
@@ -47,10 +55,14 @@ export function NavList({ items, label, onNavigate }: { items: NavItem[]; label:
               aria-current={active ? 'page' : undefined}
               className={cn(
                 'relative flex items-center gap-2.5 rounded-md px-2.5 py-2 text-sm transition-colors duration-150',
-                active ? 'bg-card font-medium text-ink shadow-hair' : 'text-ink-muted hover:bg-card/70 hover:text-ink',
+                active
+                  ? 'bg-card text-ink shadow-hair font-medium'
+                  : 'text-ink-muted hover:bg-card/70 hover:text-ink',
               )}
             >
-              {active ? <span aria-hidden className="absolute top-2 bottom-2 -left-3 w-0.5 rounded-full bg-seal" /> : null}
+              {active ? (
+                <span aria-hidden className="bg-seal absolute top-2 bottom-2 -left-3 w-0.5 rounded-full" />
+              ) : null}
               <Icon size={16} aria-hidden strokeWidth={1.75} />
               {it.label}
             </Link>

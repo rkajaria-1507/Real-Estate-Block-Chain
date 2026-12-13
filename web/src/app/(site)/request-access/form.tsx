@@ -21,7 +21,7 @@ export function RequestAccessForm({ segment }: { segment?: string }) {
   const [state, action] = useActionState(requestAccess, idleState);
   if (state.ok) {
     return (
-      <div role="status" className="space-y-3 rounded-lg border border-rule bg-card p-8">
+      <div role="status" className="border-rule bg-card space-y-3 rounded-lg border p-8">
         <Seal size={40} />
         <h2 className="font-display text-2xl">Request received.</h2>
         <p className="text-ink-muted">{state.message}</p>
@@ -31,7 +31,7 @@ export function RequestAccessForm({ segment }: { segment?: string }) {
   const v = state.values ?? {};
   const f = state.fields ?? {};
   return (
-    <form action={action} className="space-y-5 rounded-lg border border-rule bg-card p-6 md:p-8" noValidate>
+    <form action={action} className="border-rule bg-card space-y-5 rounded-lg border p-6 md:p-8" noValidate>
       <div className="grid gap-5 sm:grid-cols-2">
         <Field label="Your name" name="name" error={f.name}>
           {(p) => <Input {...p} autoComplete="name" defaultValue={v.name} required />}
@@ -75,7 +75,7 @@ export function RequestAccessForm({ segment }: { segment?: string }) {
       </div>
       <FormMessage state={state} />
       <div className="flex flex-wrap items-center justify-between gap-4">
-        <p className="max-w-sm text-[0.8125rem] text-ink-muted">
+        <p className="text-ink-muted max-w-sm text-[0.8125rem]">
           We use these details only to reply to you. See the privacy notice.
         </p>
         <SubmitButton pendingLabel="Sending…">Send request</SubmitButton>

@@ -20,7 +20,7 @@ export function SubmitForm({ id, disabled }: { id: string; disabled: boolean }) 
         {(p) => <Textarea {...p} rows={2} maxLength={2000} />}
       </Field>
       <FormMessage state={state} />
-      {disabled ? <p className="text-[0.8125rem] text-ink-muted">Add at least one file first.</p> : null}
+      {disabled ? <p className="text-ink-muted text-[0.8125rem]">Add at least one file first.</p> : null}
       {disabled ? null : <SubmitButton pendingLabel="Sending…">Send for review</SubmitButton>}
     </form>
   );

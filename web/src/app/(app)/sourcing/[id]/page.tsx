@@ -16,17 +16,23 @@ export default async function SourcingItem({ params }: { params: Promise<{ id: s
   const r = await load(client.GET('/search-requests/{id}', { params: { path: { id } } }));
   const [props, sources] = await Promise.all([
     r.status === 'open' ? load(client.GET('/properties', { params: { query: { limit: 100 } } })) : null,
-    r.status === 'sourcing' ? load(client.GET('/source-systems', { params: { query: { limit: 100 } } })) : null,
+    r.status === 'sourcing'
+      ? load(client.GET('/source-systems', { params: { query: { limit: 100 } } }))
+      : null,
   ]);
   return (
     <div className="space-y-10">
       <PageHeader
-        eyebrow={<Link href="/sourcing" className="hover:underline">Sourcing queue</Link>}
+        eyebrow={
+          <Link href="/sourcing" className="hover:underline">
+            Sourcing queue
+          </Link>
+        }
         title={r.propertyLabel ?? r.addressText ?? 'Search request'}
         description={
           <span className="flex flex-wrap items-center gap-2">
             <SearchStatusBadge status={r.status} /> <span>for {r.organisation}</span>
-            <span className={r.overdue ? 'font-medium text-seal' : ''}>· due {formatDate(r.dueAt)}</span>
+            <span className={r.overdue ? 'text-seal font-medium' : ''}>· due {formatDate(r.dueAt)}</span>
           </span>
         }
       />
@@ -34,7 +40,10 @@ export default async function SourcingItem({ params }: { params: Promise<{ id: s
         <DataList
           items={[
             { label: 'Address', value: r.addressText ?? '—' },
-            { label: 'Land details', value: r.landDetails ? <span className="whitespace-pre-line">{r.landDetails}</span> : '—' },
+            {
+              label: 'Land details',
+              value: r.landDetails ? <span className="whitespace-pre-line">{r.landDetails}</span> : '—',
+            },
             { label: 'Priority', value: r.priority === 'express' ? 'Express' : 'Standard' },
             { label: 'Requested', value: formatDateTime(r.createdAt) },
             { label: 'Documents attached', value: r.documentCount },
@@ -44,13 +53,26 @@ export default async function SourcingItem({ params }: { params: Promise<{ id: s
         <div className="space-y-10">
           {r.status === 'open' && props ? (
             <Section id="start" title="Start sourcing">
-              <StartForm id={id} properties={props.items.map((p) => ({ id: p.id, label: p.label }))} propertyId={r.propertyId} />
+              <StartForm
+                id={id}
+                properties={props.items.map((p) => ({ id: p.id, label: p.label }))}
+                propertyId={r.propertyId}
+              />
             </Section>
           ) : null}
           {r.status === 'sourcing' && r.propertyId && sources ? (
             <>
-              <Section id="attach" title="Attach an obtained record" description="Each file is fingerprinted, encrypted and recorded in the ledger with its source and date.">
-                <SourcedDocumentForm requestId={id} propertyId={r.propertyId} sources={sources.items.map((s) => ({ code: s.code, label: s.label }))} today={todayIso()} />
+              <Section
+                id="attach"
+                title="Attach an obtained record"
+                description="Each file is fingerprinted, encrypted and recorded in the ledger with its source and date."
+              >
+                <SourcedDocumentForm
+                  requestId={id}
+                  propertyId={r.propertyId}
+                  sources={sources.items.map((s) => ({ code: s.code, label: s.label }))}
+                  today={todayIso()}
+                />
               </Section>
               <Section id="close" title="Close the request">
                 <CloseForm id={id} />

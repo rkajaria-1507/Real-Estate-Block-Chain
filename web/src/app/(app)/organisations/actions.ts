@@ -12,7 +12,8 @@ import { fieldErrors, formToObject, organisationSchema } from '@/lib/validation/
 export async function createOrganisation(_prev: ActionState, fd: FormData): Promise<ActionState> {
   const values = formToObject(fd);
   const parsed = organisationSchema.safeParse(values);
-  if (!parsed.success) return { ok: false, values, fields: fieldErrors(parsed.error), message: 'Check the highlighted fields.' };
+  if (!parsed.success)
+    return { ok: false, values, fields: fieldErrors(parsed.error), message: 'Check the highlighted fields.' };
   const { adminEmail, ...org } = parsed.data;
   try {
     const client = await api();
@@ -43,10 +44,16 @@ export async function setOrganisationActive(_prev: ActionState, fd: FormData): P
   if (!UUID.test(orgId)) return { ok: false, message: 'Reload the page and try again.' };
   try {
     const client = await api();
-    if (active) unwrap(await client.POST('/organisations/{orgId}/reactivate', { params: { path: { orgId } } }));
+    if (active)
+      unwrap(await client.POST('/organisations/{orgId}/reactivate', { params: { path: { orgId } } }));
     else unwrap(await client.POST('/organisations/{orgId}/deactivate', { params: { path: { orgId } } }));
     revalidatePath(`/organisations/${orgId}`);
-    return { ok: true, message: active ? 'Organisation reactivated.' : 'Organisation deactivated. Its members lose access on their next request.' };
+    return {
+      ok: true,
+      message: active
+        ? 'Organisation reactivated.'
+        : 'Organisation deactivated. Its members lose access on their next request.',
+    };
   } catch (e) {
     return fromError(e);
   }

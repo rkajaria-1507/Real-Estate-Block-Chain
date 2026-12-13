@@ -11,7 +11,9 @@ export function ForgotForm() {
   return (
     <form action={action} className="space-y-5" noValidate>
       <Field label="Email" name="email" error={state.fields?.email}>
-        {(p) => <Input {...p} type="email" autoComplete="email" defaultValue={state.values?.email} required />}
+        {(p) => (
+          <Input {...p} type="email" autoComplete="email" defaultValue={state.values?.email} required />
+        )}
       </Field>
       <FormMessage state={state} />
       <SubmitButton className="w-full" size="lg" pendingLabel="Sending…">

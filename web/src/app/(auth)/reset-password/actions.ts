@@ -13,6 +13,7 @@ export async function setNewPassword(_prev: ActionState, fd: FormData): Promise<
   const { data } = await supabase.auth.getClaims();
   if (!data?.claims) return { ok: false, message: 'Your reset link has expired. Ask for a new one.' };
   const { error } = await supabase.auth.updateUser({ password: parsed.data.password });
-  if (error) return { ok: false, message: authMessage(error.code, 'We could not change your password. Try again.') };
+  if (error)
+    return { ok: false, message: authMessage(error.code, 'We could not change your password. Try again.') };
   redirect('/desk');
 }

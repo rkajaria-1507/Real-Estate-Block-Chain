@@ -26,12 +26,20 @@ export default async function EntryPage({ params }: { params: Promise<{ seq: str
   return (
     <div className="space-y-10">
       <PageHeader
-        eyebrow={<Link href="/ledger" className="hover:underline">Ledger</Link>}
+        eyebrow={
+          <Link href="/ledger" className="hover:underline">
+            Ledger
+          </Link>
+        }
         title={`Entry #${formatInteger(entry.seq)}`}
         description={`${entry.entityType} · ${entry.event} · ${formatDateTime(entry.recordedAt)}`}
         actions={
           proof ? (
-            <a href={`/api/ledger/entries/${seq}/proof`} download className="text-sm font-medium text-brand underline underline-offset-4">
+            <a
+              href={`/api/ledger/entries/${seq}/proof`}
+              download
+              className="text-brand text-sm font-medium underline underline-offset-4"
+            >
               Download proof bundle
             </a>
           ) : null
@@ -46,19 +54,21 @@ export default async function EntryPage({ params }: { params: Promise<{ seq: str
         ]}
       />
       {notAnchored ? (
-        <Notice tone="amber" title="Not anchored yet">No witnessed checkpoint covers this entry yet. The anchor worker runs every ten minutes.</Notice>
+        <Notice tone="amber" title="Not anchored yet">
+          No witnessed checkpoint covers this entry yet. The anchor worker runs every ten minutes.
+        </Notice>
       ) : null}
       {proof ? (
         <>
           <Section id="inclusion" title="Inclusion proof" description={proof.inclusion.algorithm}>
             <p className="text-sm">
-              Leaf {formatInteger(proof.inclusion.leafIndex)} of {formatInteger(proof.inclusion.treeSize)} → root{' '}
-              <Hash value={proof.inclusion.merkleRoot} label="Merkle root" />
+              Leaf {formatInteger(proof.inclusion.leafIndex)} of {formatInteger(proof.inclusion.treeSize)} →
+              root <Hash value={proof.inclusion.merkleRoot} label="Merkle root" />
             </p>
             <ol className="space-y-1.5">
               {proof.inclusion.auditPath.map((h, i) => (
                 <li key={i} className="flex items-center gap-3 text-sm">
-                  <span className="w-8 font-mono text-[0.75rem] text-ink-muted tabular">{i + 1}</span>
+                  <span className="text-ink-muted tabular w-8 font-mono text-[0.75rem]">{i + 1}</span>
                   <Hash value={h} label={`audit path hash ${i + 1}`} />
                 </li>
               ))}
@@ -67,9 +77,15 @@ export default async function EntryPage({ params }: { params: Promise<{ seq: str
           <Section id="checkpoint" title="Checkpoint and witnesses">
             <DataList
               items={[
-                { label: 'Checkpoint hash', value: <Hash value={proof.checkpoint.checkpointHash} label="checkpoint hash" /> },
+                {
+                  label: 'Checkpoint hash',
+                  value: <Hash value={proof.checkpoint.checkpointHash} label="checkpoint hash" />,
+                },
                 { label: 'Range', value: `#${proof.checkpoint.fromSeq}–#${proof.checkpoint.toSeq}` },
-                { label: 'Signed', value: `${formatDateTime(proof.checkpoint.issuedAt)} · key ${proof.checkpoint.keyId}` },
+                {
+                  label: 'Signed',
+                  value: `${formatDateTime(proof.checkpoint.issuedAt)} · key ${proof.checkpoint.keyId}`,
+                },
               ]}
             />
             <WitnessList witnesses={proof.checkpoint.witnesses} />

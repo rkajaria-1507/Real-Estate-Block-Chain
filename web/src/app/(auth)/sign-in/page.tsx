@@ -12,7 +12,11 @@ const notices: Record<string, string> = {
   'password-updated': 'Your password has been changed. Sign in with the new one.',
 };
 
-export default async function SignInPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
+export default async function SignInPage({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | undefined>>;
+}) {
   const sp = await searchParams;
   const next = safeNext(sp.next);
   const notice = sp.notice ? notices[sp.notice] : undefined;
@@ -20,7 +24,7 @@ export default async function SignInPage({ searchParams }: { searchParams: Promi
     <div className="space-y-8">
       <div className="space-y-2">
         <h1 className="font-display text-[2rem] leading-tight font-medium">Sign in to Dalil</h1>
-        <p className="text-sm text-ink-muted">For members of organisations we have onboarded.</p>
+        <p className="text-ink-muted text-sm">For members of organisations we have onboarded.</p>
       </div>
       {notice ? (
         <Notice tone={sp.notice === 'link-expired' ? 'amber' : 'brand'} role="status">
@@ -28,7 +32,7 @@ export default async function SignInPage({ searchParams }: { searchParams: Promi
         </Notice>
       ) : null}
       <SignInForms next={next} email={sp.email} />
-      <p className="border-t border-rule pt-5 text-sm text-ink-muted">
+      <p className="border-rule text-ink-muted border-t pt-5 text-sm">
         No account? Dalil is invitation-only.{' '}
         <Link href="/request-access" className="text-brand underline underline-offset-4">
           Request access

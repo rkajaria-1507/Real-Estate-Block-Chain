@@ -13,7 +13,9 @@ export default async function ResetPage() {
     <div className="space-y-8">
       <div className="space-y-2">
         <h1 className="font-display text-[2rem] leading-tight font-medium">Choose a new password</h1>
-        <p className="text-sm text-ink-muted">At least 12 characters. A short sentence is easier to remember.</p>
+        <p className="text-ink-muted text-sm">
+          At least 12 characters. A short sentence is easier to remember.
+        </p>
       </div>
       <NewPasswordForm action={setNewPassword} email={session.user.email} />
     </div>

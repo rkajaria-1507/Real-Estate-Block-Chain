@@ -51,7 +51,13 @@ export function CommandSearch({ nav }: { nav: NavItem[] }) {
       group: 'Properties',
     }));
     const all = [...props, ...pages];
-    if (needle) all.push({ key: 'all', label: `All properties matching “${q.trim()}”`, href: `/properties?q=${encodeURIComponent(q.trim())}`, group: 'Search' });
+    if (needle)
+      all.push({
+        key: 'all',
+        label: `All properties matching “${q.trim()}”`,
+        href: `/properties?q=${encodeURIComponent(q.trim())}`,
+        group: 'Search',
+      });
     return all;
   }, [q, hits, nav]);
 
@@ -65,17 +71,24 @@ export function CommandSearch({ nav }: { nav: NavItem[] }) {
 
   return (
     <Dialog.Root open={open} onOpenChange={setOpen}>
-      <Dialog.Trigger className="flex h-9 w-full max-w-md items-center gap-2 rounded-md border border-rule bg-card px-3 text-sm text-ink-muted hover:border-rule-strong">
+      <Dialog.Trigger className="border-rule bg-card text-ink-muted hover:border-rule-strong flex h-9 w-full max-w-md items-center gap-2 rounded-md border px-3 text-sm">
         <Search size={15} aria-hidden />
-        <span className="flex-1 text-left">Search properties, khatian, dag, assessee no…</span>
-        <kbd className="hidden rounded-sm border border-rule bg-card-2 px-1.5 font-mono text-[0.6875rem] sm:inline">⌘K</kbd>
+        <span className="min-w-0 flex-1 truncate text-left">
+          <span className="sm:hidden">Search</span>
+          <span className="hidden sm:inline">Search properties, khatian, dag, assessee no…</span>
+        </span>
+        <kbd className="border-rule bg-card-2 hidden rounded-sm border px-1.5 font-mono text-[0.6875rem] sm:inline">
+          ⌘K
+        </kbd>
       </Dialog.Trigger>
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-40 bg-ink/30" />
-        <Dialog.Content className="fixed top-[12vh] left-1/2 z-50 w-[calc(100vw-2rem)] max-w-xl -translate-x-1/2 overflow-hidden rounded-lg border border-rule bg-card shadow-xl">
+        <Dialog.Overlay className="bg-ink/30 fixed inset-0 z-40" />
+        <Dialog.Content className="border-rule bg-card fixed top-[12vh] left-1/2 z-50 w-[calc(100vw-2rem)] max-w-xl -translate-x-1/2 overflow-hidden rounded-lg border shadow-xl">
           <Dialog.Title className="sr-only">Search</Dialog.Title>
-          <Dialog.Description className="sr-only">Search properties by name, address or identifier, or jump to a page.</Dialog.Description>
-          <div className="flex items-center gap-2 border-b border-rule px-4">
+          <Dialog.Description className="sr-only">
+            Search properties by name, address or identifier, or jump to a page.
+          </Dialog.Description>
+          <div className="border-rule flex items-center gap-2 border-b px-4">
             <Search size={16} aria-hidden className="text-ink-muted" />
             <input
               value={q}
@@ -98,13 +111,15 @@ export function CommandSearch({ nav }: { nav: NavItem[] }) {
               aria-activedescendant={options[active] ? `${listId}-${active}` : undefined}
               aria-label="Search"
               placeholder="Type a name, address, dag or assessee number"
-              className="h-12 flex-1 bg-transparent text-[0.9375rem] outline-none placeholder:text-ink-muted"
+              className="placeholder:text-ink-muted h-12 flex-1 bg-transparent text-[0.9375rem] outline-none"
             />
-            {pending ? <span className="text-xs text-ink-muted">Searching…</span> : null}
+            {pending ? <span className="text-ink-muted text-xs">Searching…</span> : null}
           </div>
           <ul id={listId} role="listbox" aria-label="Results" className="max-h-80 overflow-y-auto py-2">
             {options.length === 0 ? (
-              <li className="px-4 py-6 text-center text-sm text-ink-muted">Nothing matches. Try a dag or assessee number.</li>
+              <li className="text-ink-muted px-4 py-6 text-center text-sm">
+                Nothing matches. Try a dag or assessee number.
+              </li>
             ) : (
               options.map((o, i) => (
                 <li
@@ -117,13 +132,18 @@ export function CommandSearch({ nav }: { nav: NavItem[] }) {
                   onKeyDown={(e) => {
                     if (e.key === 'Enter') go(o);
                   }}
-                  className={cn('mx-2 flex cursor-pointer items-center justify-between gap-3 rounded-md px-3 py-2', i === active && 'bg-brand-tint')}
+                  className={cn(
+                    'mx-2 flex cursor-pointer items-center justify-between gap-3 rounded-md px-3 py-2',
+                    i === active && 'bg-brand-tint',
+                  )}
                 >
                   <span className="min-w-0">
-                    <span className="block truncate text-sm text-ink">{o.label}</span>
-                    {o.sub ? <span className="block truncate font-mono text-[0.75rem] text-ink-muted">{o.sub}</span> : null}
+                    <span className="text-ink block truncate text-sm">{o.label}</span>
+                    {o.sub ? (
+                      <span className="text-ink-muted block truncate font-mono text-[0.75rem]">{o.sub}</span>
+                    ) : null}
                   </span>
-                  <span className="shrink-0 text-[0.6875rem] text-ink-muted">{o.group}</span>
+                  <span className="text-ink-muted shrink-0 text-[0.6875rem]">{o.group}</span>
                 </li>
               ))
             )}

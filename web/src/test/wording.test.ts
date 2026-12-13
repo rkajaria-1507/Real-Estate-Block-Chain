@@ -32,7 +32,8 @@ describe('ADR 0004 wording', () => {
         .forEach((line, i) => {
           for (const m of line.matchAll(WORD)) {
             const ctx = line.slice(Math.max(0, (m.index ?? 0) - 12), (m.index ?? 0) + 20);
-            if (!ALLOWED_CONTEXTS.some((re) => re.test(ctx))) offenders.push(`${rel}:${i + 1}: ${line.trim()}`);
+            if (!ALLOWED_CONTEXTS.some((re) => re.test(ctx)))
+              offenders.push(`${rel}:${i + 1}: ${line.trim()}`);
           }
         });
     }

@@ -10,7 +10,8 @@ import { fieldErrors, formToObject, propertySchema } from '@/lib/validation/sche
 export async function createProperty(_prev: ActionState, fd: FormData): Promise<ActionState> {
   const values = formToObject(fd);
   const parsed = propertySchema.safeParse(values);
-  if (!parsed.success) return { ok: false, values, fields: fieldErrors(parsed.error), message: 'Check the highlighted fields.' };
+  if (!parsed.success)
+    return { ok: false, values, fields: fieldErrors(parsed.error), message: 'Check the highlighted fields.' };
   let id: string;
   let existed = false;
   try {
@@ -27,7 +28,11 @@ export async function createProperty(_prev: ActionState, fd: FormData): Promise<
 export async function findLocalities(q: string): Promise<Locality[]> {
   try {
     const client = await api();
-    const page = unwrap(await client.GET('/localities', { params: { query: { q: q.trim().slice(0, 100) || undefined, limit: 50 } } }));
+    const page = unwrap(
+      await client.GET('/localities', {
+        params: { query: { q: q.trim().slice(0, 100) || undefined, limit: 50 } },
+      }),
+    );
     return page.items;
   } catch {
     return [];

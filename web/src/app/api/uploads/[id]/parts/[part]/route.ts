@@ -10,13 +10,15 @@ export async function PUT(request: NextRequest, ctx: { params: Promise<{ id: str
   const { id, part } = await ctx.params;
   if (!isSameOrigin(request)) return jsonError(403, 'Cross-site request refused.', 'forbidden');
   const n = Number(part);
-  if (!UUID.test(id) || !Number.isInteger(n) || n < 1 || n > 10000) return jsonError(404, 'Not found', 'not_found');
+  if (!UUID.test(id) || !Number.isInteger(n) || n < 1 || n > 10000)
+    return jsonError(404, 'Not found', 'not_found');
   const denied = await requireSession();
   if (denied) return denied;
   const declared = Number(request.headers.get('content-length') ?? '0');
   if (declared > MAX_PART) return jsonError(413, 'Each part must be at most 4 MB.', 'payload_too_large');
   const bytes = await request.arrayBuffer();
-  if (bytes.byteLength > MAX_PART) return jsonError(413, 'Each part must be at most 4 MB.', 'payload_too_large');
+  if (bytes.byteLength > MAX_PART)
+    return jsonError(413, 'Each part must be at most 4 MB.', 'payload_too_large');
   const upstream = await apiFetch(`/uploads/${id}/parts/${n}`, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/octet-stream' },

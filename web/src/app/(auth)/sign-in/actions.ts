@@ -15,7 +15,12 @@ export async function signInWithPassword(_prev: ActionState, fd: FormData): Prom
   if (!parsed.success) return { ok: false, values: keep, fields: fieldErrors(parsed.error) };
   const supabase = await createSupabaseServerClient();
   const { error } = await supabase.auth.signInWithPassword(parsed.data);
-  if (error) return { ok: false, values: keep, message: authMessage(error.code, 'We could not sign you in. Check your details and try again.') };
+  if (error)
+    return {
+      ok: false,
+      values: keep,
+      message: authMessage(error.code, 'We could not sign you in. Check your details and try again.'),
+    };
   redirect(safeNext(values.next));
 }
 
@@ -35,7 +40,11 @@ export async function sendSignInLink(_prev: ActionState, fd: FormData): Promise<
   });
   // Same answer whether or not the account exists, so the form cannot be used to find members.
   if (error && error.code !== 'otp_disabled' && error.code !== 'user_not_found' && error.status !== 422) {
-    return { ok: false, values: keep, message: authMessage(error.code, 'We could not send the link. Try again in a minute.') };
+    return {
+      ok: false,
+      values: keep,
+      message: authMessage(error.code, 'We could not send the link. Try again in a minute.'),
+    };
   }
   return {
     ok: true,

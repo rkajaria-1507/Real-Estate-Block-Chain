@@ -17,7 +17,11 @@ export function formatInteger(n: number): string {
 export function formatPrice(minor: number, unit: string | null | undefined): string {
   if (minor === 0) return 'Included';
   if (unit === 'inr_paise') {
-    return new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 2 }).format(minor / 100);
+    return new Intl.NumberFormat('en-IN', {
+      style: 'currency',
+      currency: 'INR',
+      maximumFractionDigits: 2,
+    }).format(minor / 100);
   }
   if (unit === 'credit') return formatCount(minor, 'credit', 'credits');
   return String(minor);

@@ -29,11 +29,18 @@ describe('describeWitness', () => {
     expect(v.at).toBe('2026-12-13T10:00:00Z');
   });
   it('describes an RFC 3161 stamp', () => {
-    const v = describeWitness({ method: 'rfc3161', status: 'confirmed', simulated: false, details: { tsa: 'Test TSA', serial: '42', gen_time: '2026-12-13T10:00:00Z' } });
+    const v = describeWitness({
+      method: 'rfc3161',
+      status: 'confirmed',
+      simulated: false,
+      details: { tsa: 'Test TSA', serial: '42', gen_time: '2026-12-13T10:00:00Z' },
+    });
     expect(v.title).toBe('RFC 3161 timestamp');
     expect(v.lines.map((l) => l.value)).toEqual(['Test TSA', '42']);
   });
   it('flags simulated witnesses', () => {
-    expect(describeWitness({ method: 'simulated', status: 'confirmed', simulated: true, details: {} }).simulated).toBe(true);
+    expect(
+      describeWitness({ method: 'simulated', status: 'confirmed', simulated: true, details: {} }).simulated,
+    ).toBe(true);
   });
 });

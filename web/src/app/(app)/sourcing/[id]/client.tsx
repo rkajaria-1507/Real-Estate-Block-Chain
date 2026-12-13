@@ -14,12 +14,25 @@ const ROUTES = [
   ['customer_obtained', 'Customer obtained it'],
 ] as const;
 
-export function StartForm({ id, properties, propertyId }: { id: string; properties: { id: string; label: string }[]; propertyId?: string | null }) {
+export function StartForm({
+  id,
+  properties,
+  propertyId,
+}: {
+  id: string;
+  properties: { id: string; label: string }[];
+  propertyId?: string | null;
+}) {
   const [state, action] = useActionState(startSourcing, idleState);
   return (
     <form action={action} className="space-y-4" noValidate>
       <input type="hidden" name="id" value={id} />
-      <Field label="Property" name="propertyId" error={state.fields?.propertyId} hint="Link the request to the property the records are about. Add the property first if it is not on Dalil.">
+      <Field
+        label="Property"
+        name="propertyId"
+        error={state.fields?.propertyId}
+        hint="Link the request to the property the records are about. Add the property first if it is not on Dalil."
+      >
         {(p) => (
           <Select {...p} defaultValue={propertyId ?? ''} required>
             <option value="" disabled>
@@ -69,7 +82,14 @@ export function SourcedDocumentForm({
     return (
       <div className="space-y-3">
         <FormMessage state={state} />
-        <button type="button" className="text-sm text-brand underline underline-offset-4" onClick={() => { setUploadId(null); window.location.reload(); }}>
+        <button
+          type="button"
+          className="text-brand text-sm underline underline-offset-4"
+          onClick={() => {
+            setUploadId(null);
+            window.location.reload();
+          }}
+        >
           Add another document
         </button>
       </div>
@@ -89,8 +109,8 @@ export function SourcedDocumentForm({
     );
   }
   return (
-    <form action={action} className="space-y-4 rounded-lg border border-rule bg-card p-5" noValidate>
-      <p className="font-mono text-[0.75rem] text-ink-muted">{filename} · uploaded</p>
+    <form action={action} className="border-rule bg-card space-y-4 rounded-lg border p-5" noValidate>
+      <p className="text-ink-muted font-mono text-[0.75rem]">{filename} · uploaded</p>
       <input type="hidden" name="uploadId" value={uploadId} />
       <input type="hidden" name="propertyId" value={propertyId} />
       <input type="hidden" name="searchRequestId" value={requestId} />
@@ -144,20 +164,42 @@ export function CloseForm({ id }: { id: string }) {
       <fieldset className="space-y-2">
         <legend className="text-sm font-medium">Outcome</legend>
         <label className="flex items-center gap-2 text-sm">
-          <input type="radio" name="outcome" value="fulfilled" defaultChecked className="accent-[var(--brand)]" /> Fulfilled: records are attached
+          <input
+            type="radio"
+            name="outcome"
+            value="fulfilled"
+            defaultChecked
+            className="accent-[var(--brand)]"
+          />{' '}
+          Fulfilled: records are attached
         </label>
         <label className="flex items-center gap-2 text-sm">
-          <input type="radio" name="outcome" value="not_found" className="accent-[var(--brand)]" /> Not found at source
+          <input type="radio" name="outcome" value="not_found" className="accent-[var(--brand)]" /> Not found
+          at source
         </label>
       </fieldset>
-      <Field label="Note" name="note" optional error={f.note} hint="For “not found”: where you searched and as of which date.">
+      <Field
+        label="Note"
+        name="note"
+        optional
+        error={f.note}
+        hint="For “not found”: where you searched and as of which date."
+      >
         {(p) => <Textarea {...p} rows={3} maxLength={2000} />}
       </Field>
-      <Field label="Our cost (₹)" name="sourcingCostRupees" optional error={f.sourcingCostRupees} hint="Fees and travel, for unit economics. Not shown to the customer.">
+      <Field
+        label="Our cost (₹)"
+        name="sourcingCostRupees"
+        optional
+        error={f.sourcingCostRupees}
+        hint="Fees and travel, for unit economics. Not shown to the customer."
+      >
         {(p) => <Input {...p} type="number" min={0} step="1" inputMode="numeric" className="max-w-40" />}
       </Field>
       <FormMessage state={state} />
-      <SubmitButton variant="secondary" pendingLabel="Closing…">Close request</SubmitButton>
+      <SubmitButton variant="secondary" pendingLabel="Closing…">
+        Close request
+      </SubmitButton>
     </form>
   );
 }

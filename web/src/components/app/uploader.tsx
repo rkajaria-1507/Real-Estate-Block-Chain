@@ -38,16 +38,23 @@ export function Uploader({
   const input = useRef<HTMLInputElement>(null);
   const router = useRouter();
 
-  const patch = (key: string, p: Partial<Row>) => setRows((rs) => rs.map((r) => (r.key === key ? { ...r, ...p } : r)));
+  const patch = (key: string, p: Partial<Row>) =>
+    setRows((rs) => rs.map((r) => (r.key === key ? { ...r, ...p } : r)));
 
   async function run(row: Row) {
     const controller = new AbortController();
     patch(row.key, { state: 'working', controller, message: undefined });
     try {
-      const done = await uploadFile(row.file, { signal: controller.signal, onProgress: (progress) => patch(row.key, { progress }) });
+      const done = await uploadFile(row.file, {
+        signal: controller.signal,
+        onProgress: (progress) => patch(row.key, { progress }),
+      });
       const attached = await onUploaded(done.id, row.file);
       if (!attached.ok) {
-        patch(row.key, { state: 'failed', message: attached.message ?? 'Uploaded, but could not be attached.' });
+        patch(row.key, {
+          state: 'failed',
+          message: attached.message ?? 'Uploaded, but could not be attached.',
+        });
         return;
       }
       patch(row.key, { state: 'done', sha256: done.sha256 });
@@ -62,7 +69,12 @@ export function Uploader({
     const list = Array.from(files).slice(0, multiple ? 20 : 1);
     const fresh: Row[] = list.map((file) => {
       const problem = preflight(file);
-      return { key: `${file.name}-${file.size}-${crypto.randomUUID()}`, file, state: problem ? 'failed' : 'queued', message: problem ?? undefined };
+      return {
+        key: `${file.name}-${file.size}-${crypto.randomUUID()}`,
+        file,
+        state: problem ? 'failed' : 'queued',
+        message: problem ?? undefined,
+      };
     });
     setRows((rs) => [...rs, ...fresh]);
     // One file at a time keeps each part request small and ordered.
@@ -90,7 +102,7 @@ export function Uploader({
         )}
       >
         <FileUp size={24} aria-hidden className="text-ink-muted" />
-        <p className="text-sm text-ink-muted">Drop PDF, JPEG, PNG or TIFF files here, up to 25 MB each.</p>
+        <p className="text-ink-muted text-sm">Drop PDF, JPEG, PNG or TIFF files here, up to 25 MB each.</p>
         <input
           ref={input}
           type="file"
@@ -108,9 +120,14 @@ export function Uploader({
         </Button>
       </div>
       {rows.length ? (
-        <ul aria-label="Files being uploaded" className="divide-y divide-rule rounded-lg border border-rule bg-card">
+        <ul
+          aria-label="Files being uploaded"
+          className="divide-rule border-rule bg-card divide-y rounded-lg border"
+        >
           {rows.map((r) => {
-            const pct = r.progress ? Math.round((r.progress.sentBytes / Math.max(r.progress.totalBytes, 1)) * 100) : 0;
+            const pct = r.progress
+              ? Math.round((r.progress.sentBytes / Math.max(r.progress.totalBytes, 1)) * 100)
+              : 0;
             const phase =
               r.state === 'working'
                 ? r.progress?.phase === 'hashing'
@@ -128,25 +145,44 @@ export function Uploader({
                 <div className="flex items-center justify-between gap-3">
                   <div className="min-w-0">
                     <p className="truncate text-sm font-medium">{r.file.name}</p>
-                    <p className="text-[0.75rem] text-ink-muted">
+                    <p className="text-ink-muted text-[0.75rem]">
                       {formatBytes(r.file.size)}
-                      {r.sha256 ? <span className="ml-2 font-mono">sha256 {truncateMiddle(r.sha256, 8, 6)}</span> : null}
+                      {r.sha256 ? (
+                        <span className="ml-2 font-mono">sha256 {truncateMiddle(r.sha256, 8, 6)}</span>
+                      ) : null}
                     </p>
                   </div>
                   <div className="flex shrink-0 items-center gap-2">
                     <span
                       aria-live="polite"
-                      className={cn('text-[0.8125rem]', r.state === 'failed' ? 'text-danger' : r.state === 'done' ? 'text-success' : 'text-ink-muted')}
+                      className={cn(
+                        'text-[0.8125rem]',
+                        r.state === 'failed'
+                          ? 'text-danger'
+                          : r.state === 'done'
+                            ? 'text-success'
+                            : 'text-ink-muted',
+                      )}
                     >
                       {phase}
                     </span>
                     {r.state === 'working' ? (
-                      <Button variant="ghost" size="sm" onClick={() => r.controller?.abort()} aria-label={`Cancel ${r.file.name}`}>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => r.controller?.abort()}
+                        aria-label={`Cancel ${r.file.name}`}
+                      >
                         <X size={14} aria-hidden />
                       </Button>
                     ) : null}
                     {(r.state === 'failed' || r.state === 'cancelled') && !preflight(r.file) ? (
-                      <Button variant="ghost" size="sm" onClick={() => void run(r)} aria-label={`Retry ${r.file.name}`}>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => void run(r)}
+                        aria-label={`Retry ${r.file.name}`}
+                      >
                         <RotateCcw size={14} aria-hidden />
                       </Button>
                     ) : null}
@@ -159,9 +195,12 @@ export function Uploader({
                     aria-valuemin={0}
                     aria-valuemax={100}
                     aria-valuenow={pct}
-                    className="h-1 overflow-hidden rounded-full bg-rule"
+                    className="bg-rule h-1 overflow-hidden rounded-full"
                   >
-                    <div className="h-full bg-brand transition-[width] duration-200" style={{ width: `${pct}%` }} />
+                    <div
+                      className="bg-brand h-full transition-[width] duration-200"
+                      style={{ width: `${pct}%` }}
+                    />
                   </div>
                 ) : null}
               </li>
