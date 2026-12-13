@@ -16,39 +16,55 @@ import (
 
 	"github.com/rkajaria-1507/real-estate-block-chain/internal/apperr"
 	"github.com/rkajaria-1507/real-estate-block-chain/internal/auth"
+	"github.com/rkajaria-1507/real-estate-block-chain/internal/page"
+	"github.com/rkajaria-1507/real-estate-block-chain/internal/platform/dates"
 	"github.com/rkajaria-1507/real-estate-block-chain/internal/platform/db"
 	"github.com/rkajaria-1507/real-estate-block-chain/internal/platform/ids"
 )
 
 // Service implements property use cases.
-type Service struct{ pool *pgxpool.Pool }
+type Service struct {
+	pool         *pgxpool.Pool
+	catalog      bool
+	catalogKinds map[string]bool
+}
 
-// NewService builds the service.
-func NewService(pool *pgxpool.Pool) *Service { return &Service{pool: pool} }
+// NewService builds the service. catalogSharing and catalogKinds mirror the
+// document service's visibility rule, so document counts match what the
+// document bank shows.
+func NewService(pool *pgxpool.Pool, catalogSharing bool, catalogKinds []string) *Service {
+	k := map[string]bool{}
+	for _, x := range catalogKinds {
+		k[x] = true
+	}
+	return &Service{pool: pool, catalog: catalogSharing, catalogKinds: k}
+}
 
 // Property is a property unit as shown in the portal.
 type Property struct {
 	ID            uuid.UUID    `json:"id"`
 	Kind          string       `json:"kind"`
 	Label         string       `json:"label"`
-	Address       string       `json:"address,omitempty"`
-	LocalityID    *uuid.UUID   `json:"localityId,omitempty"`
-	Locality      string       `json:"locality,omitempty"`
+	Address       *string      `json:"address"`
+	LocalityID    *uuid.UUID   `json:"localityId"`
+	Locality      *string      `json:"locality"`
+	LocalityPath  *string      `json:"localityPath,omitempty"`
 	Provenance    string       `json:"provenance"`
 	CreatedAt     time.Time    `json:"createdAt"`
 	Identifiers   []Identifier `json:"identifiers"`
 	DocumentCount int          `json:"documentCount"`
+	sortAt        time.Time
 }
 
 // Identifier is a public number a property or its land is known by.
 type Identifier struct {
-	Scheme      string     `json:"scheme"`
-	SchemeLabel string     `json:"schemeLabel"`
-	Value       string     `json:"value"`
-	Scope       string     `json:"scope"`
-	ValidFrom   time.Time  `json:"validFrom"`
-	ValidTo     *time.Time `json:"validTo,omitempty"`
-	OnLand      bool       `json:"onLand"` // true if it names the land parcel under the unit
+	Scheme      string      `json:"scheme"`
+	SchemeLabel string      `json:"schemeLabel"`
+	Value       string      `json:"value"`
+	Scope       string      `json:"scope"`
+	ValidFrom   dates.Date  `json:"validFrom"`
+	ValidTo     *dates.Date `json:"validTo"`
+	OnLand      bool        `json:"onLand"` // true if it names the land parcel under the unit
 }
 
 // Locality is a ward or mouza a property can sit in.
@@ -295,36 +311,79 @@ func CanSee(ctx context.Context, q db.DBTX, p *auth.Principal, unitID uuid.UUID)
 	return ok, err
 }
 
+// listSelect yields one property row for organisation $1 ($2: sees all as
+// staff, $3: catalog documents count). The document count follows the
+// document bank's visibility rule (documents.visibleTo).
 const listSelect = `
-	SELECT u.id, u.kind, u.label, COALESCE(u.address_line, ''), u.locality_area_id, COALESCE(a.name, ''),
-	       u.provenance, u.created_at
-	  FROM registry.property_unit u
-	  LEFT JOIN registry.admin_area a ON a.id = u.locality_area_id`
+	SELECT u.id, u.kind, u.label, u.address_line, u.locality_area_id, a.name,
+	       u.provenance, u.created_at,
+	       (SELECT count(*) FROM registry.source_snapshot s
+	         WHERE (s.property_unit_id = u.id
+	                OR s.land_parcel_id IN (SELECT land_parcel_id FROM registry.unit_parcel WHERE property_unit_id = u.id))
+	           AND ($2::boolean OR s.organisation_id = $1
+	                OR EXISTS (SELECT 1 FROM portal.document_audience da WHERE da.snapshot_id = s.id AND da.organisation_id = $1)
+	                OR ($3::boolean AND s.visibility = 'catalog')))`
 
-// List returns the caller's property list (staff: every property).
-func (s *Service) List(ctx context.Context, p *auth.Principal) ([]Property, error) {
+func (s *Service) catalogFor(p *auth.Principal) bool { return s.catalog && s.catalogKinds[p.OrgKind] }
+
+type listKey struct {
+	At time.Time `json:"a"`
+	ID uuid.UUID `json:"i"`
+}
+
+// List returns the caller's properties, most recently added first (staff:
+// every property). q matches name, address or an identifier value.
+func (s *Service) List(ctx context.Context, p *auth.Principal, q string, pp page.Params) (page.Page[Property], error) {
+	var k listKey
+	has, err := pp.Decode(&k)
+	if err != nil {
+		return page.Page[Property]{}, err
+	}
+	q = strings.TrimSpace(q)
+	if len(q) > 100 {
+		return page.Page[Property]{}, apperr.BadRequest("search text is too long")
+	}
+	staff := p.Can(auth.PermPlatformReadAll)
+	like := "%" + escapeLike(q) + "%"
+	filter := `
+	   AND ($4 = '' OR u.label ILIKE $5 OR u.address_line ILIKE $5
+	        OR EXISTS (SELECT 1 FROM registry.identifier i
+	                    WHERE (i.property_unit_id = u.id
+	                           OR i.land_parcel_id IN (SELECT land_parcel_id FROM registry.unit_parcel WHERE property_unit_id = u.id))
+	                      AND (i.value_normalised = $6 OR i.value_raw ILIKE $5)))`
 	var rows pgx.Rows
-	var err error
-	if p.Can(auth.PermPlatformReadAll) {
-		rows, err = s.pool.Query(ctx, listSelect+` ORDER BY u.created_at DESC LIMIT 500`)
+	if staff {
+		rows, err = s.pool.Query(ctx, listSelect+`, u.created_at AS sort_at
+		  FROM registry.property_unit u
+		  LEFT JOIN registry.admin_area a ON a.id = u.locality_area_id
+		 WHERE (NOT $7::boolean OR (u.created_at, u.id) < ($8, $9))`+filter+`
+		 ORDER BY u.created_at DESC, u.id DESC LIMIT $10`,
+			p.OrgID, true, s.catalogFor(p), q, like, NormaliseIdentifier(q), has, k.At, k.ID, pp.Fetch())
 	} else {
-		rows, err = s.pool.Query(ctx, listSelect+`
+		rows, err = s.pool.Query(ctx, listSelect+`, ap.created_at AS sort_at
+		  FROM registry.property_unit u
 		  JOIN portal.account_property ap ON ap.property_unit_id = u.id AND ap.organisation_id = $1
-		 ORDER BY ap.created_at DESC LIMIT 500`, p.OrgID)
+		  LEFT JOIN registry.admin_area a ON a.id = u.locality_area_id
+		 WHERE (NOT $7::boolean OR (ap.created_at, u.id) < ($8, $9))`+filter+`
+		 ORDER BY ap.created_at DESC, u.id DESC LIMIT $10`,
+			p.OrgID, false, s.catalogFor(p), q, like, NormaliseIdentifier(q), has, k.At, k.ID, pp.Fetch())
 	}
 	if err != nil {
-		return nil, err
+		return page.Page[Property]{}, err
 	}
-	out, err := pgx.CollectRows(rows, scanProperty)
+	out, err := pgx.CollectRows(rows, scanListed)
 	if err != nil {
-		return nil, err
+		return page.Page[Property]{}, err
 	}
-	for i := range out {
-		if out[i].Identifiers, err = s.identifiers(ctx, out[i].ID); err != nil {
-			return nil, err
-		}
+	pg := page.Build(out, pp, func(x Property) any { return listKey{At: x.sortAt, ID: x.ID} })
+	if err := s.fillIdentifiers(ctx, pg.Items); err != nil {
+		return page.Page[Property]{}, err
 	}
-	return out, nil
+	return pg, nil
+}
+
+func escapeLike(s string) string {
+	return strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(s)
 }
 
 // Get returns one property if the caller may see it.
@@ -336,7 +395,10 @@ func (s *Service) Get(ctx context.Context, p *auth.Principal, id uuid.UUID) (*Pr
 	if !ok {
 		return nil, apperr.NotFound("property not found")
 	}
-	rows, err := s.pool.Query(ctx, listSelect+` WHERE u.id = $1`, id)
+	rows, err := s.pool.Query(ctx, listSelect+`
+		  FROM registry.property_unit u
+		  LEFT JOIN registry.admin_area a ON a.id = u.locality_area_id
+		 WHERE u.id = $4`, p.OrgID, p.Can(auth.PermPlatformReadAll), s.catalogFor(p), id)
 	if err != nil {
 		return nil, err
 	}
@@ -344,45 +406,92 @@ func (s *Service) Get(ctx context.Context, p *auth.Principal, id uuid.UUID) (*Pr
 	if err != nil {
 		return nil, err
 	}
-	if prop.Identifiers, err = s.identifiers(ctx, id); err != nil {
+	one := []Property{prop}
+	if err := s.fillIdentifiers(ctx, one); err != nil {
 		return nil, err
 	}
+	prop = one[0]
 	if prop.LocalityID != nil {
-		prop.Locality, err = localityLabel(ctx, s.pool, *prop.LocalityID)
+		label, err := localityLabel(ctx, s.pool, *prop.LocalityID)
+		if err != nil {
+			return nil, err
+		}
+		prop.LocalityPath = &label
 	}
-	return &prop, err
+	return &prop, nil
 }
 
 func scanProperty(row pgx.CollectableRow) (Property, error) {
 	var p Property
-	err := row.Scan(&p.ID, &p.Kind, &p.Label, &p.Address, &p.LocalityID, &p.Locality, &p.Provenance, &p.CreatedAt)
+	err := row.Scan(&p.ID, &p.Kind, &p.Label, &p.Address, &p.LocalityID, &p.Locality, &p.Provenance, &p.CreatedAt, &p.DocumentCount)
 	return p, err
 }
 
-func (s *Service) identifiers(ctx context.Context, unitID uuid.UUID) ([]Identifier, error) {
-	rows, err := s.pool.Query(ctx, `
-		SELECT i.scheme_code, sc.label, i.value_raw, a.name, lower(i.valid_during),
-		       CASE WHEN upper_inf(i.valid_during) THEN NULL ELSE upper(i.valid_during) END,
-		       i.land_parcel_id IS NOT NULL
-		  FROM registry.identifier i
-		  JOIN registry.identifier_scheme sc ON sc.code = i.scheme_code
-		  JOIN registry.admin_area a ON a.id = i.scope_area_id
-		 WHERE i.property_unit_id = $1
-		    OR i.property_unit_id = (SELECT parent_unit_id FROM registry.property_unit WHERE id = $1)
-		    OR i.land_parcel_id IN (SELECT land_parcel_id FROM registry.unit_parcel WHERE property_unit_id = $1)
-		 ORDER BY lower(i.valid_during)`, unitID)
-	if err != nil {
-		return nil, err
-	}
-	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (Identifier, error) {
-		var i Identifier
-		err := r.Scan(&i.Scheme, &i.SchemeLabel, &i.Value, &i.Scope, &i.ValidFrom, &i.ValidTo, &i.OnLand)
-		return i, err
-	})
+func scanListed(row pgx.CollectableRow) (Property, error) {
+	var p Property
+	err := row.Scan(&p.ID, &p.Kind, &p.Label, &p.Address, &p.LocalityID, &p.Locality, &p.Provenance, &p.CreatedAt,
+		&p.DocumentCount, &p.sortAt)
+	return p, err
 }
 
-// Localities lists wards and mouzas with a readable path.
-func (s *Service) Localities(ctx context.Context) ([]Locality, error) {
+// fillIdentifiers loads identifiers for many properties in one query: the
+// unit's own, its building's, and those of the land under it.
+func (s *Service) fillIdentifiers(ctx context.Context, props []Property) error {
+	if len(props) == 0 {
+		return nil
+	}
+	// Strings, not uuid.UUID: in exec/simple query modes pgx has no
+	// registered text encoding for a slice of a foreign uuid type.
+	ids := make([]string, len(props))
+	idx := map[uuid.UUID]int{}
+	for i := range props {
+		ids[i] = props[i].ID.String()
+		idx[props[i].ID] = i
+		props[i].Identifiers = []Identifier{}
+	}
+	rows, err := s.pool.Query(ctx, `
+		WITH units AS (SELECT unnest($1::uuid[]) AS unit_id)
+		SELECT un.unit_id, i.scheme_code, sc.label, i.value_raw, a.name, lower(i.valid_during),
+		       CASE WHEN upper_inf(i.valid_during) THEN NULL ELSE upper(i.valid_during) END,
+		       i.land_parcel_id IS NOT NULL
+		  FROM units un
+		  JOIN registry.identifier i
+		    ON i.property_unit_id = un.unit_id
+		    OR i.property_unit_id = (SELECT parent_unit_id FROM registry.property_unit WHERE id = un.unit_id)
+		    OR i.land_parcel_id IN (SELECT land_parcel_id FROM registry.unit_parcel WHERE property_unit_id = un.unit_id)
+		  JOIN registry.identifier_scheme sc ON sc.code = i.scheme_code
+		  JOIN registry.admin_area a ON a.id = i.scope_area_id
+		 ORDER BY un.unit_id, lower(i.valid_during), i.id`, ids)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var unit uuid.UUID
+		var i Identifier
+		if err := rows.Scan(&unit, &i.Scheme, &i.SchemeLabel, &i.Value, &i.Scope, &i.ValidFrom, &i.ValidTo, &i.OnLand); err != nil {
+			return err
+		}
+		n := idx[unit]
+		props[n].Identifiers = append(props[n].Identifiers, i)
+	}
+	return rows.Err()
+}
+
+// Localities lists wards and mouzas with a readable path, ordered by it.
+// q filters on the path.
+func (s *Service) Localities(ctx context.Context, q string, pp page.Params) (page.Page[Locality], error) {
+	var k struct {
+		L  string    `json:"l"`
+		ID uuid.UUID `json:"i"`
+	}
+	has, err := pp.Decode(&k)
+	if err != nil {
+		return page.Page[Locality]{}, err
+	}
+	if len(q) > 100 {
+		return page.Page[Locality]{}, apperr.BadRequest("search text is too long")
+	}
 	rows, err := s.pool.Query(ctx, `
 		WITH RECURSIVE path AS (
 		    SELECT id AS leaf, id, parent_id, name, level, 0 AS depth
@@ -390,27 +499,50 @@ func (s *Service) Localities(ctx context.Context) ([]Locality, error) {
 		    UNION ALL
 		    SELECT p.leaf, a.id, a.parent_id, a.name, a.level, p.depth + 1
 		      FROM registry.admin_area a JOIN path p ON a.id = p.parent_id
-		     WHERE a.level <> 'state')
-		SELECT leaf, (SELECT level FROM registry.admin_area WHERE id = leaf),
-		       string_agg(name, ', ' ORDER BY depth)
-		  FROM path GROUP BY leaf ORDER BY 3`)
+		     WHERE a.level <> 'state'),
+		labelled AS (
+		    SELECT leaf AS id, (SELECT level FROM registry.admin_area WHERE id = leaf) AS level,
+		           string_agg(name, ', ' ORDER BY depth) AS label
+		      FROM path GROUP BY leaf)
+		SELECT id, level, label FROM labelled
+		 WHERE ($1 = '' OR label ILIKE $2)
+		   AND (NOT $3::boolean OR (label, id) > ($4, $5))
+		 ORDER BY label, id LIMIT $6`, strings.TrimSpace(q), "%"+escapeLike(strings.TrimSpace(q))+"%", has, k.L, k.ID, pp.Fetch())
 	if err != nil {
-		return nil, err
+		return page.Page[Locality]{}, err
 	}
-	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (Locality, error) {
-		var l Locality
-		err := r.Scan(&l.ID, &l.Level, &l.Label)
-		return l, err
+	l, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (Locality, error) {
+		var x Locality
+		err := r.Scan(&x.ID, &x.Level, &x.Label)
+		return x, err
 	})
+	if err != nil {
+		return page.Page[Locality]{}, err
+	}
+	return page.Build(l, pp, func(x Locality) any {
+		return struct {
+			L  string    `json:"l"`
+			ID uuid.UUID `json:"i"`
+		}{x.Label, x.ID}
+	}), nil
 }
 
-// Schemes lists identifier schemes.
-func (s *Service) Schemes(ctx context.Context) ([]Scheme, error) {
-	rows, err := s.pool.Query(ctx, `SELECT code, label, subject_kind, scope_level FROM registry.identifier_scheme ORDER BY label`)
-	if err != nil {
-		return nil, err
+// Schemes lists identifier schemes by code.
+func (s *Service) Schemes(ctx context.Context, pp page.Params) (page.Page[Scheme], error) {
+	var after string
+	if _, err := pp.Decode(&after); err != nil {
+		return page.Page[Scheme]{}, err
 	}
-	return pgx.CollectRows(rows, pgx.RowToStructByPos[Scheme])
+	rows, err := s.pool.Query(ctx, `SELECT code, label, subject_kind, scope_level FROM registry.identifier_scheme
+	                                 WHERE code > $1 ORDER BY code LIMIT $2`, after, pp.Fetch())
+	if err != nil {
+		return page.Page[Scheme]{}, err
+	}
+	l, err := pgx.CollectRows(rows, pgx.RowToStructByPos[Scheme])
+	if err != nil {
+		return page.Page[Scheme]{}, err
+	}
+	return page.Build(l, pp, func(x Scheme) any { return x.Code }), nil
 }
 
 func localityLabel(ctx context.Context, q db.DBTX, id uuid.UUID) (string, error) {

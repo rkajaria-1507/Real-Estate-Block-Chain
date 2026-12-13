@@ -6,7 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"io"
+	"strconv"
 	"strings"
 	"time"
 
@@ -19,10 +19,13 @@ import (
 	"github.com/rkajaria-1507/real-estate-block-chain/internal/billing"
 	"github.com/rkajaria-1507/real-estate-block-chain/internal/blob"
 	"github.com/rkajaria-1507/real-estate-block-chain/internal/ledger"
+	"github.com/rkajaria-1507/real-estate-block-chain/internal/page"
 	"github.com/rkajaria-1507/real-estate-block-chain/internal/platform/config"
+	"github.com/rkajaria-1507/real-estate-block-chain/internal/platform/dates"
 	"github.com/rkajaria-1507/real-estate-block-chain/internal/platform/db"
 	"github.com/rkajaria-1507/real-estate-block-chain/internal/platform/ids"
 	"github.com/rkajaria-1507/real-estate-block-chain/internal/property"
+	"github.com/rkajaria-1507/real-estate-block-chain/internal/upload"
 )
 
 // Service implements the document bank.
@@ -32,14 +35,12 @@ type Service struct {
 	policy       billing.Policy
 	sharing      config.SharingMode
 	catalogKinds map[string]bool
-	maxUpload    int64
 }
 
 // Options configures the service.
 type Options struct {
 	Sharing         config.SharingMode
 	CatalogOrgKinds []string
-	MaxUploadBytes  int64
 }
 
 // NewService builds the service.
@@ -48,7 +49,7 @@ func NewService(pool *pgxpool.Pool, blobs blob.Store, policy billing.Policy, o O
 	for _, k := range o.CatalogOrgKinds {
 		kinds[k] = true
 	}
-	return &Service{pool: pool, blobs: blobs, policy: policy, sharing: o.Sharing, catalogKinds: kinds, maxUpload: o.MaxUploadBytes}
+	return &Service{pool: pool, blobs: blobs, policy: policy, sharing: o.Sharing, catalogKinds: kinds}
 }
 
 // Policy returns the active billing policy name.
@@ -62,27 +63,27 @@ type Document struct {
 	SourceLabel     string     `json:"sourceLabel"`
 	Custodian       string     `json:"custodian"`
 	RetrievalMethod string     `json:"retrievalMethod"`
-	SourceRecordRef string     `json:"sourceRecordRef,omitempty"`
-	RecordAsOf      time.Time  `json:"recordAsOf"`
+	SourceRecordRef *string    `json:"sourceRecordRef"`
+	RecordAsOf      dates.Date `json:"recordAsOf"`
 	RetrievedAt     time.Time  `json:"retrievedAt"`
 	ContentSHA256   string     `json:"contentSha256"`
 	SizeBytes       int64      `json:"sizeBytes"`
 	MediaType       string     `json:"mediaType"`
 	Visibility      string     `json:"visibility"`
-	PropertyUnitID  *uuid.UUID `json:"propertyUnitId,omitempty"`
-	LandParcelID    *uuid.UUID `json:"landParcelId,omitempty"`
-	WithdrawnAt     *time.Time `json:"withdrawnAt,omitempty"`
+	PropertyUnitID  *uuid.UUID `json:"propertyId"`
+	LandParcelID    *uuid.UUID `json:"landParcelId"`
+	WithdrawnAt     *time.Time `json:"withdrawnAt"`
 
 	// Access state for the viewer.
 	Owned      bool       `json:"owned"`
 	Unlocked   bool       `json:"unlocked"`
-	UnlockedAt *time.Time `json:"unlockedAt,omitempty"`
+	UnlockedAt *time.Time `json:"unlockedAt"`
 
 	// Freshness (doc 05 s4), computed at read time, never stored.
-	LatestAsOf     time.Time `json:"latestAsOf"`
-	UpdatesWaiting int       `json:"updatesWaiting"`
+	LatestAsOf     dates.Date `json:"latestAsOf"`
+	UpdatesWaiting int        `json:"updatesWaiting"`
 
-	PropertyLabel string `json:"propertyLabel,omitempty"`
+	PropertyLabel *string `json:"propertyLabel"`
 }
 
 // CanOpen reports whether the viewer may download the content.
@@ -98,7 +99,7 @@ const visibleTo = `(s.organisation_id = $1
 // same query with $3 = true to see everything.
 const docSelect = `
 	SELECT s.id, s.title, s.source_system_code, ss.label, ss.custodian, s.retrieval_method,
-	       COALESCE(s.source_record_ref, ''), s.record_as_of, s.retrieved_at, s.content_sha256,
+	       s.source_record_ref, s.record_as_of, s.retrieved_at, s.content_sha256,
 	       s.size_bytes, s.media_type, s.visibility, s.property_unit_id, s.land_parcel_id, w.withdrawn_at,
 	       s.organisation_id = $1 AS owned,
 	       e.created_at,
@@ -112,7 +113,7 @@ const docSelect = `
 	           AND s2.organisation_id <> $1
 	           AND NOT EXISTS (SELECT 1 FROM portal.entitlement e2 WHERE e2.snapshot_id = s2.id AND e2.organisation_id = $1)
 	           AND ($3::boolean OR ` + "(EXISTS (SELECT 1 FROM portal.document_audience da WHERE da.snapshot_id = s2.id AND da.organisation_id = $1) OR ($2::boolean AND s2.visibility = 'catalog'))" + `)) AS updates_waiting,
-	       COALESCE(u.label, pu.label, '') AS property_label
+	       COALESCE(u.label, pu.label) AS property_label
 	  FROM registry.source_snapshot s
 	  JOIN registry.source_system ss ON ss.code = s.source_system_code
 	  LEFT JOIN registry.snapshot_withdrawal w ON w.snapshot_id = s.id
@@ -124,12 +125,13 @@ const docSelect = `
 func scanDoc(row pgx.CollectableRow) (Document, error) {
 	var d Document
 	var sha []byte
-	var latest *time.Time
+	var latest *dates.Date
 	err := row.Scan(&d.ID, &d.Title, &d.SourceSystem, &d.SourceLabel, &d.Custodian, &d.RetrievalMethod,
 		&d.SourceRecordRef, &d.RecordAsOf, &d.RetrievedAt, &sha, &d.SizeBytes, &d.MediaType, &d.Visibility,
 		&d.PropertyUnitID, &d.LandParcelID, &d.WithdrawnAt, &d.Owned, &d.UnlockedAt, &latest, &d.UpdatesWaiting,
 		&d.PropertyLabel)
 	d.ContentSHA256 = hex.EncodeToString(sha)
+
 	d.Unlocked = d.UnlockedAt != nil
 	if latest != nil {
 		d.LatestAsOf = *latest
@@ -143,41 +145,80 @@ func (s *Service) catalogFor(p *auth.Principal) bool {
 	return s.sharing == config.SharingCatalog && s.catalogKinds[p.OrgKind]
 }
 
-// ForProperty lists the documents about a property (and the land under it)
-// that the caller may see, newest record first.
-func (s *Service) ForProperty(ctx context.Context, p *auth.Principal, unitID uuid.UUID) ([]Document, error) {
-	ok, err := property.CanSee(ctx, s.pool, p, unitID)
-	if err != nil {
-		return nil, err
-	}
-	if !ok {
-		return nil, apperr.NotFound("property not found")
-	}
-	staff := p.Can(auth.PermPlatformReadAll)
-	rows, err := s.pool.Query(ctx, docSelect+`
-	 WHERE (s.property_unit_id = $4
-	        OR s.land_parcel_id IN (SELECT land_parcel_id FROM registry.unit_parcel WHERE property_unit_id = $4))
-	   AND ($3::boolean OR `+visibleTo+`)
-	 ORDER BY s.source_system_code, s.record_as_of DESC, s.retrieved_at DESC`,
-		p.OrgID, s.catalogFor(p), staff, unitID)
-	if err != nil {
-		return nil, err
-	}
-	return pgx.CollectRows(rows, scanDoc)
+// docKey is the keyset position of a document in "newest record first".
+type docKey struct {
+	AsOf string    `json:"a"`
+	ID   uuid.UUID `json:"i"`
 }
 
-// Library lists every document the caller can see across its properties
-// ("All lands documents").
-func (s *Service) Library(ctx context.Context, p *auth.Principal) ([]Document, error) {
-	staff := p.Can(auth.PermPlatformReadAll)
-	rows, err := s.pool.Query(ctx, docSelect+`
-	 WHERE ($3::boolean OR `+visibleTo+`)
-	 ORDER BY property_label, s.record_as_of DESC
-	 LIMIT 1000`, p.OrgID, s.catalogFor(p), staff)
-	if err != nil {
-		return nil, err
+func keyOf(d Document) any { return docKey{AsOf: d.RecordAsOf.String(), ID: d.ID} }
+
+// pageWhere returns the keyset condition for a cursor, numbering its two
+// parameters from n.
+func pageWhere(pp page.Params, n int) (string, []any, error) {
+	var k docKey
+	ok, err := pp.Decode(&k)
+	if err != nil || !ok {
+		return "", nil, err
 	}
-	return pgx.CollectRows(rows, scanDoc)
+	if _, err := dates.Parse(k.AsOf); err != nil {
+		return "", nil, apperr.BadRequest("cursor is not valid")
+	}
+	return fmt.Sprintf(` AND (s.record_as_of, s.id) < ($%d::date, $%d::uuid)`, n, n+1), []any{k.AsOf, k.ID}, nil
+}
+
+func (s *Service) collect(ctx context.Context, pp page.Params, sql string, args ...any) (page.Page[Document], error) {
+	rows, err := s.pool.Query(ctx, sql+` LIMIT `+strconv.Itoa(pp.Fetch()), args...)
+	if err != nil {
+		return page.Page[Document]{}, err
+	}
+	docs, err := pgx.CollectRows(rows, scanDoc)
+	if err != nil {
+		return page.Page[Document]{}, err
+	}
+	return page.Build(docs, pp, keyOf), nil
+}
+
+// ForProperty lists the documents about a property (and the land under it)
+// that the caller may see, newest record first.
+func (s *Service) ForProperty(ctx context.Context, p *auth.Principal, unitID uuid.UUID, pp page.Params) (page.Page[Document], error) {
+	ok, err := property.CanSee(ctx, s.pool, p, unitID)
+	if err != nil {
+		return page.Page[Document]{}, err
+	}
+	if !ok {
+		return page.Page[Document]{}, apperr.NotFound("property not found")
+	}
+	after, args, err := pageWhere(pp, 5)
+	if err != nil {
+		return page.Page[Document]{}, err
+	}
+	return s.collect(ctx, pp, docSelect+`
+	 WHERE (s.property_unit_id = $4
+	        OR s.land_parcel_id IN (SELECT land_parcel_id FROM registry.unit_parcel WHERE property_unit_id = $4))
+	   AND ($3::boolean OR `+visibleTo+`)`+after+`
+	 ORDER BY s.record_as_of DESC, s.id DESC`,
+		append([]any{p.OrgID, s.catalogFor(p), p.Can(auth.PermPlatformReadAll), unitID}, args...)...)
+}
+
+// Library lists every document the caller can see, newest record first.
+// With updatesWaiting, only those with newer copies the caller has not
+// unlocked.
+func (s *Service) Library(ctx context.Context, p *auth.Principal, pp page.Params, updatesWaiting bool) (page.Page[Document], error) {
+	after, args, err := pageWhere(pp, 4)
+	if err != nil {
+		return page.Page[Document]{}, err
+	}
+	filter := ""
+	if updatesWaiting {
+		filter = ` WHERE q.updates_waiting > 0`
+	}
+	// The keyset condition stays inside (indexed columns); the freshness
+	// filter goes outside because it is computed per row.
+	return s.collect(ctx, pp, `SELECT * FROM (`+docSelect+`
+	 WHERE ($3::boolean OR `+visibleTo+`)`+after+`) q`+filter+`
+	 ORDER BY q.record_as_of DESC, q.id DESC`,
+		append([]any{p.OrgID, s.catalogFor(p), p.Can(auth.PermPlatformReadAll)}, args...)...)
 }
 
 // Get returns one document if the caller may see it. Not visible and not
@@ -208,21 +249,23 @@ func (s *Service) Quote(ctx context.Context, p *auth.Principal, id uuid.UUID) (b
 	}
 	return s.policy.Quote(ctx, s.pool, billing.Request{
 		OrganisationID: p.OrgID, OrgKind: p.OrgKind, ActorID: p.ActorID, SnapshotID: d.ID,
-		SourceSystem: d.SourceSystem, RecordAsOf: d.RecordAsOf,
+		SourceSystem: d.SourceSystem, RecordAsOf: d.RecordAsOf.Time,
 	})
 }
 
 // Entitlement is the result of an unlock.
+// For a document the organisation owns there is no entitlement row, so the
+// row fields are null.
 type Entitlement struct {
-	ID          uuid.UUID `json:"id"`
-	SnapshotID  uuid.UUID `json:"documentId"`
-	Policy      string    `json:"policy"`
-	PriceMinor  int64     `json:"priceMinor"`
-	PriceUnit   string    `json:"priceUnit"`
-	RecordAsOf  time.Time `json:"recordAsOf"`
-	CreatedAt   time.Time `json:"createdAt"`
-	AlreadyHeld bool      `json:"alreadyHeld"`
-	Owned       bool      `json:"owned"`
+	ID          *uuid.UUID `json:"id"`
+	SnapshotID  uuid.UUID  `json:"documentId"`
+	Policy      *string    `json:"policy"`
+	PriceMinor  int64      `json:"priceMinor"`
+	PriceUnit   *string    `json:"priceUnit"`
+	RecordAsOf  dates.Date `json:"recordAsOf"`
+	CreatedAt   *time.Time `json:"createdAt"`
+	AlreadyHeld bool       `json:"alreadyHeld"`
+	Owned       bool       `json:"owned"`
 }
 
 // Unlock grants the caller's organisation permanent access to a document,
@@ -259,7 +302,7 @@ func (s *Service) Unlock(ctx context.Context, p *auth.Principal, id uuid.UUID, i
 		}
 		req := billing.Request{
 			OrganisationID: p.OrgID, OrgKind: p.OrgKind, ActorID: p.ActorID, SnapshotID: d.ID,
-			SourceSystem: d.SourceSystem, RecordAsOf: d.RecordAsOf, IdempotencyKey: idemKey,
+			SourceSystem: d.SourceSystem, RecordAsOf: d.RecordAsOf.Time, IdempotencyKey: idemKey,
 		}
 		quote, err := s.policy.Quote(ctx, tx, req)
 		if err != nil {
@@ -277,7 +320,7 @@ func (s *Service) Unlock(ctx context.Context, p *auth.Principal, id uuid.UUID, i
 			ON CONFLICT DO NOTHING
 			RETURNING created_at`,
 			entID, p.OrgID, d.ID, s.policy.Name(), quote.PriceMinor, quote.PriceUnit, idemKey, p.ActorID,
-			d.RecordAsOf.Format(time.DateOnly)).Scan(&created)
+			d.RecordAsOf.String()).Scan(&created)
 		if errors.Is(err, pgx.ErrNoRows) {
 			// Lost a race with a concurrent unlock of the same document (fine,
 			// return theirs) or the key was already used for another document.
@@ -303,8 +346,9 @@ func (s *Service) Unlock(ctx context.Context, p *auth.Principal, id uuid.UUID, i
 			return fmt.Errorf("billing policy %s charged %d %s, quoted %d %s",
 				s.policy.Name(), charge.PriceMinor, charge.PriceUnit, quote.PriceMinor, quote.PriceUnit)
 		}
-		out = Entitlement{ID: entID, SnapshotID: d.ID, Policy: s.policy.Name(), PriceMinor: quote.PriceMinor,
-			PriceUnit: quote.PriceUnit, RecordAsOf: d.RecordAsOf, CreatedAt: created}
+		policy, unit := s.policy.Name(), quote.PriceUnit
+		out = Entitlement{ID: &entID, SnapshotID: d.ID, Policy: &policy, PriceMinor: quote.PriceMinor,
+			PriceUnit: &unit, RecordAsOf: d.RecordAsOf, CreatedAt: &created}
 		actor := p.ActorID
 		_, err = ledger.Append(ctx, tx, "entitlement", entID, "granted", map[string]any{
 			"id": entID.String(), "organisationId": p.OrgID.String(), "snapshotId": d.ID.String(),
@@ -381,31 +425,41 @@ func (s *Service) Open(ctx context.Context, p *auth.Principal, id uuid.UUID, act
 
 // AccessEntry is one access-log row.
 type AccessEntry struct {
+	seq     int64
 	At      time.Time `json:"at"`
 	Action  string    `json:"action"`
 	Org     string    `json:"organisation"`
 	Purpose string    `json:"purpose"`
 }
 
-// AccessLog returns recent accesses for a document. Customers see only their
-// own organisation's accesses; staff see all.
-func (s *Service) AccessLog(ctx context.Context, p *auth.Principal, id uuid.UUID) ([]AccessEntry, error) {
+// AccessLog returns accesses for a document, newest first. Customers see
+// only their own organisation's accesses; staff see all.
+func (s *Service) AccessLog(ctx context.Context, p *auth.Principal, id uuid.UUID, pp page.Params) (page.Page[AccessEntry], error) {
 	if _, err := s.Get(ctx, p, id); err != nil {
-		return nil, err
+		return page.Page[AccessEntry]{}, err
+	}
+	var after int64
+	if _, err := pp.Decode(&after); err != nil {
+		return page.Page[AccessEntry]{}, err
 	}
 	rows, err := s.pool.Query(ctx, `
-		SELECT l.at, l.action, o.legal_name, l.purpose FROM portal.access_log l
+		SELECT l.id, l.at, l.action, o.legal_name, l.purpose FROM portal.access_log l
 		  JOIN registry.organisation o ON o.id = l.organisation_id
 		 WHERE l.snapshot_id = $1 AND ($2::boolean OR l.organisation_id = $3)
-		 ORDER BY l.at DESC LIMIT 50`, id, p.Can(auth.PermPlatformReadAll), p.OrgID)
+		   AND ($4::bigint = 0 OR l.id < $4)
+		 ORDER BY l.id DESC LIMIT $5`, id, p.Can(auth.PermPlatformReadAll), p.OrgID, after, pp.Fetch())
 	if err != nil {
-		return nil, err
+		return page.Page[AccessEntry]{}, err
 	}
-	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (AccessEntry, error) {
+	l, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (AccessEntry, error) {
 		var a AccessEntry
-		err := r.Scan(&a.At, &a.Action, &a.Org, &a.Purpose)
+		err := r.Scan(&a.seq, &a.At, &a.Action, &a.Org, &a.Purpose)
 		return a, err
 	})
+	if err != nil {
+		return page.Page[AccessEntry]{}, err
+	}
+	return page.Build(l, pp, func(a AccessEntry) any { return a.seq }), nil
 }
 
 // SourceSystem is a source a document can come from.
@@ -417,67 +471,93 @@ type SourceSystem struct {
 }
 
 // SourceSystems lists sources staff can ingest from (not customer uploads).
-func (s *Service) SourceSystems(ctx context.Context) ([]SourceSystem, error) {
-	rows, err := s.pool.Query(ctx, `SELECT code, label, record_kind, catalog_eligible FROM registry.source_system
-	                                  WHERE code <> 'customer_document' ORDER BY label`)
-	if err != nil {
-		return nil, err
+func (s *Service) SourceSystems(ctx context.Context, pp page.Params) (page.Page[SourceSystem], error) {
+	var after string
+	if _, err := pp.Decode(&after); err != nil {
+		return page.Page[SourceSystem]{}, err
 	}
-	return pgx.CollectRows(rows, pgx.RowToStructByPos[SourceSystem])
+	rows, err := s.pool.Query(ctx, `SELECT code, label, record_kind, catalog_eligible FROM registry.source_system
+	                                  WHERE code <> 'customer_document' AND code > $1 ORDER BY code LIMIT $2`, after, pp.Fetch())
+	if err != nil {
+		return page.Page[SourceSystem]{}, err
+	}
+	l, err := pgx.CollectRows(rows, pgx.RowToStructByPos[SourceSystem])
+	if err != nil {
+		return page.Page[SourceSystem]{}, err
+	}
+	return page.Build(l, pp, func(x SourceSystem) any { return x.Code }), nil
 }
 
-// SourcedInput is a record the platform obtained itself.
+// SourcedInput is a record the platform obtained itself, from a completed
+// upload owned by the caller.
 type SourcedInput struct {
 	PropertyUnitID  uuid.UUID
+	UploadID        uuid.UUID
 	SourceSystem    string
 	Title           string
 	RetrievalMethod string
 	SourceRecordRef string
-	RecordAsOf      time.Time
+	RecordAsOf      dates.Date
 	SearchRequestID *uuid.UUID // grants the requesting organisation sight of it
-	Filename        string
-	Body            io.Reader
 }
 
 var sourcedMethods = map[string]bool{"certified_copy": true, "rti": true, "public_portal_by_customer": true, "api": true}
 
-// IngestSourced stores a platform-obtained record. Upload happens before the
-// transaction; if the transaction fails the object is orphaned and removed
-// later by the sweeper (doc 01 s7).
-func (s *Service) IngestSourced(ctx context.Context, p *auth.Principal, in SourcedInput) (uuid.UUID, error) {
+// IngestSourced records a platform-obtained document from an upload. It is
+// idempotent on the upload: repeating the call returns the same document
+// with created=false.
+func (s *Service) IngestSourced(ctx context.Context, p *auth.Principal, in SourcedInput) (uuid.UUID, bool, error) {
 	if err := p.Require(auth.PermDocumentIngest); err != nil {
-		return uuid.Nil, err
+		return uuid.Nil, false, err
 	}
 	in.Title = strings.TrimSpace(in.Title)
+	in.SourceRecordRef = strings.TrimSpace(in.SourceRecordRef)
+	var fields []apperr.FieldError
 	if in.Title == "" || len(in.Title) > 200 {
-		return uuid.Nil, apperr.Invalid("give the document a title (max 200 characters)")
+		fields = append(fields, apperr.FieldError{Field: "title", Message: "give the document a title (max 200 characters)"})
 	}
 	if !sourcedMethods[in.RetrievalMethod] {
-		return uuid.Nil, apperr.Invalid("choose how the record was obtained")
+		fields = append(fields, apperr.FieldError{Field: "retrievalMethod", Message: "choose how the record was obtained"})
 	}
 	if in.SourceSystem == "customer_document" {
-		return uuid.Nil, apperr.Invalid("customer documents come in through the review queue")
+		fields = append(fields, apperr.FieldError{Field: "sourceSystem", Message: "customer documents come in through the review queue"})
 	}
 	if in.RecordAsOf.IsZero() {
-		return uuid.Nil, apperr.Invalid("give the date the record is as of")
+		fields = append(fields, apperr.FieldError{Field: "recordAsOf", Message: "give the date the record is as of"})
+	}
+	if len(in.SourceRecordRef) > 200 {
+		fields = append(fields, apperr.FieldError{Field: "sourceRecordRef", Message: "reference is too long (max 200 characters)"})
+	}
+	if len(fields) > 0 {
+		return uuid.Nil, false, apperr.Fields(fields...)
 	}
 	var recordKind string
 	var catalogEligible bool
 	err := s.pool.QueryRow(ctx, `SELECT record_kind, catalog_eligible FROM registry.source_system WHERE code = $1`, in.SourceSystem).
 		Scan(&recordKind, &catalogEligible)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return uuid.Nil, apperr.Invalid("unknown source")
+		return uuid.Nil, false, apperr.Fields(apperr.FieldError{Field: "sourceSystem", Message: "unknown source"})
 	}
 	if err != nil {
-		return uuid.Nil, err
+		return uuid.Nil, false, err
 	}
 
-	snapID := ids.New()
-	stored, err := s.blobs.Put(ctx, "obj/"+snapID.String(), in.Body, s.maxUpload)
-	if err != nil {
-		return uuid.Nil, err
-	}
+	var snapID uuid.UUID
+	created := true
 	err = db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
+		snapID, created = ids.New(), true
+		taken, err := upload.Consume(ctx, tx, p.ActorID, in.UploadID, "property:"+in.PropertyUnitID.String(), time.Now())
+		if err != nil {
+			return err
+		}
+		if taken.Again {
+			created = false
+			err := tx.QueryRow(ctx, `SELECT id FROM registry.source_snapshot WHERE object_key = $1`, taken.Stored.Key).Scan(&snapID)
+			if errors.Is(err, pgx.ErrNoRows) {
+				return apperr.Conflict("this upload is already attached elsewhere").WithCode(upload.CodeConsumed)
+			}
+			return err
+		}
 		var platformOrg uuid.UUID
 		if err := tx.QueryRow(ctx, `SELECT id FROM registry.organisation WHERE kind = 'platform'`).Scan(&platformOrg); err != nil {
 			return err
@@ -513,7 +593,7 @@ func (s *Service) IngestSourced(ctx context.Context, p *auth.Principal, in Sourc
 			ID: snapID, SourceSystem: in.SourceSystem, OrganisationID: platformOrg,
 			PropertyUnitID: unit, LandParcelID: parcel, Title: in.Title,
 			RetrievedBy: p.ActorID, RetrievedAt: time.Now(), RetrievalMethod: in.RetrievalMethod,
-			SourceRecordRef: in.SourceRecordRef, RecordAsOf: in.RecordAsOf, Object: stored,
+			SourceRecordRef: in.SourceRecordRef, RecordAsOf: in.RecordAsOf.Time, Object: taken.Stored,
 			LegalBasis: "public_record", Visibility: visibility,
 		})
 		if err != nil {
@@ -529,11 +609,9 @@ func (s *Service) IngestSourced(ctx context.Context, p *auth.Principal, in Sourc
 		return Flush(ctx, tx, []PendingLedger{pending})
 	})
 	if err != nil {
-		// best effort: the sweeper catches it if this fails too
-		_ = s.blobs.Delete(context.WithoutCancel(ctx), stored.Key)
-		return uuid.Nil, err
+		return uuid.Nil, false, err
 	}
-	return snapID, nil
+	return snapID, created, nil
 }
 
 // subjectFor attaches land records (record of rights) to the parcel under a
@@ -562,19 +640,16 @@ func subjectFor(ctx context.Context, tx pgx.Tx, unitID uuid.UUID, recordKind str
 	return &unitID, nil, nil
 }
 
-// PutUpload stores a customer upload (used by the review package).
-func (s *Service) PutUpload(ctx context.Context, key string, r io.Reader) (blob.Stored, error) {
-	return s.blobs.Put(ctx, key, r, s.maxUpload)
-}
-
 // ReadObject returns raw stored bytes by key, for staff review of files that
 // are not yet snapshots. Callers must authorise.
 func (s *Service) ReadObject(ctx context.Context, key string) ([]byte, error) {
 	return s.blobs.Get(ctx, key)
 }
 
-// DeleteObject removes a stored object (used to clean up after a failed
-// transaction; the sweeper is the backstop).
-func (s *Service) DeleteObject(ctx context.Context, key string) error {
-	return s.blobs.Delete(ctx, key)
+// Counts returns how many documents the caller can see and how many of
+// those have newer copies waiting (the dashboard).
+func (s *Service) Counts(ctx context.Context, p *auth.Principal) (total, updatesWaiting int, err error) {
+	err = s.pool.QueryRow(ctx, `SELECT count(*), count(*) FILTER (WHERE q.updates_waiting > 0) FROM (`+docSelect+`
+	 WHERE ($3::boolean OR `+visibleTo+`)) q`, p.OrgID, s.catalogFor(p), p.Can(auth.PermPlatformReadAll)).Scan(&total, &updatesWaiting)
+	return total, updatesWaiting, err
 }

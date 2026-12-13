@@ -6,6 +6,7 @@ package searchreq
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"time"
 
@@ -15,6 +16,7 @@ import (
 
 	"github.com/rkajaria-1507/real-estate-block-chain/internal/apperr"
 	"github.com/rkajaria-1507/real-estate-block-chain/internal/auth"
+	"github.com/rkajaria-1507/real-estate-block-chain/internal/page"
 	"github.com/rkajaria-1507/real-estate-block-chain/internal/platform/db"
 	"github.com/rkajaria-1507/real-estate-block-chain/internal/platform/ids"
 	"github.com/rkajaria-1507/real-estate-block-chain/internal/property"
@@ -37,25 +39,27 @@ type Request struct {
 	ID             uuid.UUID  `json:"id"`
 	OrganisationID uuid.UUID  `json:"organisationId"`
 	Organisation   string     `json:"organisation"`
-	PropertyUnitID *uuid.UUID `json:"propertyId,omitempty"`
-	PropertyLabel  string     `json:"propertyLabel,omitempty"`
-	AddressText    string     `json:"addressText,omitempty"`
-	LandDetails    string     `json:"landDetails,omitempty"`
+	PropertyUnitID *uuid.UUID `json:"propertyId"`
+	PropertyLabel  *string    `json:"propertyLabel"`
+	AddressText    *string    `json:"addressText"`
+	LandDetails    *string    `json:"landDetails"`
 	Priority       string     `json:"priority"`
 	Status         string     `json:"status"`
-	Route          string     `json:"route,omitempty"`
+	Route          *string    `json:"route"`
 	DueAt          time.Time  `json:"dueAt"`
-	OutcomeNote    string     `json:"outcomeNote,omitempty"`
-	ClosedAt       *time.Time `json:"closedAt,omitempty"`
+	OutcomeNote    *string    `json:"outcomeNote"`
+	ClosedAt       *time.Time `json:"closedAt"`
 	CreatedAt      time.Time  `json:"createdAt"`
 	Documents      int        `json:"documentCount"`
+	Overdue        bool       `json:"overdue"`
 }
 
 const reqSelect = `
-	SELECT r.id, r.organisation_id, o.legal_name, r.property_unit_id, COALESCE(u.label, ''),
-	       COALESCE(r.address_text, ''), COALESCE(r.land_details, ''), r.priority, r.status,
-	       COALESCE(r.route, ''), r.due_at, COALESCE(r.outcome_note, ''), r.closed_at, r.created_at,
-	       (SELECT count(*) FROM portal.document_audience da WHERE da.search_request_id = r.id)
+	SELECT r.id, r.organisation_id, o.legal_name, r.property_unit_id, u.label,
+	       r.address_text, r.land_details, r.priority, r.status,
+	       r.route, r.due_at, r.outcome_note, r.closed_at, r.created_at,
+	       (SELECT count(*) FROM portal.document_audience da WHERE da.search_request_id = r.id),
+	       r.status IN ('open','sourcing') AND r.due_at < now()
 	  FROM portal.search_request r
 	  JOIN registry.organisation o ON o.id = r.organisation_id
 	  LEFT JOIN registry.property_unit u ON u.id = r.property_unit_id`
@@ -63,7 +67,7 @@ const reqSelect = `
 func scan(r pgx.CollectableRow) (Request, error) {
 	var q Request
 	err := r.Scan(&q.ID, &q.OrganisationID, &q.Organisation, &q.PropertyUnitID, &q.PropertyLabel, &q.AddressText,
-		&q.LandDetails, &q.Priority, &q.Status, &q.Route, &q.DueAt, &q.OutcomeNote, &q.ClosedAt, &q.CreatedAt, &q.Documents)
+		&q.LandDetails, &q.Priority, &q.Status, &q.Route, &q.DueAt, &q.OutcomeNote, &q.ClosedAt, &q.CreatedAt, &q.Documents, &q.Overdue)
 	return q, err
 }
 
@@ -129,25 +133,64 @@ func (s *Service) Get(ctx context.Context, p *auth.Principal, id uuid.UUID) (*Re
 	return &r, err
 }
 
-// ListMine lists the caller organisation's requests.
-func (s *Service) ListMine(ctx context.Context, p *auth.Principal) ([]Request, error) {
-	rows, err := s.pool.Query(ctx, reqSelect+` WHERE r.organisation_id = $1 ORDER BY r.created_at DESC LIMIT 200`, p.OrgID)
-	if err != nil {
-		return nil, err
-	}
-	return pgx.CollectRows(rows, scan)
+type createdKey struct {
+	At time.Time `json:"a"`
+	ID uuid.UUID `json:"i"`
 }
 
-// Queue lists open requests for sourcers, most urgent first.
-func (s *Service) Queue(ctx context.Context, p *auth.Principal) ([]Request, error) {
-	if err := p.Require(auth.PermSearchWork); err != nil {
-		return nil, err
+type dueKey struct {
+	Due time.Time `json:"d"`
+	ID  uuid.UUID `json:"i"`
+}
+
+// Statuses are the request statuses.
+var Statuses = []string{"open", "sourcing", "fulfilled", "not_found", "cancelled"}
+
+// ListMine lists the caller organisation's requests, newest first.
+func (s *Service) ListMine(ctx context.Context, p *auth.Principal, status string, pp page.Params) (page.Page[Request], error) {
+	if status != "" && !slices.Contains(Statuses, status) {
+		return page.Page[Request]{}, apperr.BadRequest("unknown status")
 	}
-	rows, err := s.pool.Query(ctx, reqSelect+` WHERE r.status IN ('open','sourcing') ORDER BY r.due_at LIMIT 200`)
+	var k createdKey
+	has, err := pp.Decode(&k)
 	if err != nil {
-		return nil, err
+		return page.Page[Request]{}, err
 	}
-	return pgx.CollectRows(rows, scan)
+	rows, err := s.pool.Query(ctx, reqSelect+`
+	 WHERE r.organisation_id = $1 AND ($2 = '' OR r.status = $2)
+	   AND (NOT $3::boolean OR (r.created_at, r.id) < ($4, $5))
+	 ORDER BY r.created_at DESC, r.id DESC LIMIT $6`, p.OrgID, status, has, k.At, k.ID, pp.Fetch())
+	if err != nil {
+		return page.Page[Request]{}, err
+	}
+	l, err := pgx.CollectRows(rows, scan)
+	if err != nil {
+		return page.Page[Request]{}, err
+	}
+	return page.Build(l, pp, func(x Request) any { return createdKey{At: x.CreatedAt, ID: x.ID} }), nil
+}
+
+// Queue lists open requests for sourcers, earliest due first.
+func (s *Service) Queue(ctx context.Context, p *auth.Principal, pp page.Params) (page.Page[Request], error) {
+	if err := p.Require(auth.PermSearchWork); err != nil {
+		return page.Page[Request]{}, err
+	}
+	var k dueKey
+	has, err := pp.Decode(&k)
+	if err != nil {
+		return page.Page[Request]{}, err
+	}
+	rows, err := s.pool.Query(ctx, reqSelect+`
+	 WHERE r.status IN ('open','sourcing') AND (NOT $1::boolean OR (r.due_at, r.id) > ($2, $3))
+	 ORDER BY r.due_at, r.id LIMIT $4`, has, k.Due, k.ID, pp.Fetch())
+	if err != nil {
+		return page.Page[Request]{}, err
+	}
+	l, err := pgx.CollectRows(rows, scan)
+	if err != nil {
+		return page.Page[Request]{}, err
+	}
+	return page.Build(l, pp, func(x Request) any { return dueKey{Due: x.DueAt, ID: x.ID} }), nil
 }
 
 var routes = map[string]bool{"rti": true, "certified_copy": true, "customer_obtained": true, "public_portal_by_customer": true}

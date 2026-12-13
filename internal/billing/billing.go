@@ -42,12 +42,15 @@ type Request struct {
 }
 
 // Quote is a policy's answer to "what would this cost?".
+//
+// BUG FIXED: the fields had no JSON tags, so GET /documents/{id}/quote
+// answered {"Allowed":...} while the contract said {"allowed":...}.
 type Quote struct {
-	Allowed     bool
-	DenyReason  string // shown to the user when !Allowed; must follow ADR 0004 wording
-	PriceMinor  int64  // integer minor units of PriceUnit; never floats
-	PriceUnit   string // e.g. "none", "credit", "inr_paise"
-	Description string // short human text, e.g. "Free during the pilot"
+	Allowed     bool   `json:"allowed"`
+	DenyReason  string `json:"denyReason,omitempty"`  // shown to the user when !Allowed; must follow ADR 0004 wording
+	PriceMinor  int64  `json:"priceMinor"`            // integer minor units of PriceUnit; never floats
+	PriceUnit   string `json:"priceUnit"`             // e.g. "none", "credit", "inr_paise"
+	Description string `json:"description,omitempty"` // short human text, e.g. "Free during the pilot"
 }
 
 // Charge is what a policy recorded when settling.

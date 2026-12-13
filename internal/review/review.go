@@ -8,9 +8,13 @@
 package review
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
-	"io"
+	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -21,9 +25,11 @@ import (
 	"github.com/rkajaria-1507/real-estate-block-chain/internal/apperr"
 	"github.com/rkajaria-1507/real-estate-block-chain/internal/auth"
 	"github.com/rkajaria-1507/real-estate-block-chain/internal/documents"
+	"github.com/rkajaria-1507/real-estate-block-chain/internal/page"
 	"github.com/rkajaria-1507/real-estate-block-chain/internal/platform/db"
 	"github.com/rkajaria-1507/real-estate-block-chain/internal/platform/ids"
 	"github.com/rkajaria-1507/real-estate-block-chain/internal/property"
+	"github.com/rkajaria-1507/real-estate-block-chain/internal/upload"
 )
 
 // Service implements submissions and the reviewer queue.
@@ -39,7 +45,8 @@ func NewService(pool *pgxpool.Pool, docs *documents.Service, sla time.Duration) 
 	return &Service{pool: pool, docs: docs, sla: sla, now: time.Now}
 }
 
-// Submission is a customer's upload bundle.
+// Submission is a customer's upload bundle. Files is filled only for a
+// single submission (lists carry FileCount).
 type Submission struct {
 	ID             uuid.UUID  `json:"id"`
 	OrganisationID uuid.UUID  `json:"organisationId"`
@@ -47,14 +54,16 @@ type Submission struct {
 	PropertyUnitID uuid.UUID  `json:"propertyId"`
 	PropertyLabel  string     `json:"propertyLabel"`
 	Status         string     `json:"status"`
-	CustomerNote   string     `json:"customerNote,omitempty"`
-	SubmittedAt    *time.Time `json:"submittedAt,omitempty"`
-	DueAt          *time.Time `json:"dueAt,omitempty"`
-	ReviewerID     *uuid.UUID `json:"reviewerId,omitempty"`
-	DecidedAt      *time.Time `json:"decidedAt,omitempty"`
-	DecisionReason string     `json:"decisionReason,omitempty"`
+	CustomerNote   *string    `json:"customerNote"`
+	SubmittedAt    *time.Time `json:"submittedAt"`
+	DueAt          *time.Time `json:"dueAt"`
+	ReviewerID     *uuid.UUID `json:"reviewerId"`
+	DecidedAt      *time.Time `json:"decidedAt"`
+	DecisionReason *string    `json:"decisionReason"`
 	CreatedAt      time.Time  `json:"createdAt"`
-	Files          []File     `json:"files"`
+	FileCount      int        `json:"fileCount"`
+	IsOverdue      bool       `json:"overdue"`
+	Files          []File     `json:"files,omitempty"`
 }
 
 // Overdue reports whether review has passed its due date.
@@ -69,14 +78,16 @@ type File struct {
 	MediaType  string     `json:"mediaType"`
 	SizeBytes  int64      `json:"sizeBytes"`
 	SHA256     string     `json:"sha256"`
-	SnapshotID *uuid.UUID `json:"documentId,omitempty"`
+	SnapshotID *uuid.UUID `json:"documentId"`
 	CreatedAt  time.Time  `json:"createdAt"`
 }
 
 const subSelect = `
 	SELECT s.id, s.organisation_id, o.legal_name, s.property_unit_id, u.label, s.status,
-	       COALESCE(s.customer_note, ''), s.submitted_at, s.due_at, s.reviewer_id, s.decided_at,
-	       COALESCE(s.decision_reason, ''), s.created_at
+	       s.customer_note, s.submitted_at, s.due_at, s.reviewer_id, s.decided_at,
+	       s.decision_reason, s.created_at,
+	       (SELECT count(*) FROM portal.submission_file f WHERE f.submission_id = s.id),
+	       s.status IN ('submitted','in_review') AND s.due_at < now()
 	  FROM portal.submission s
 	  JOIN registry.organisation o ON o.id = s.organisation_id
 	  JOIN registry.property_unit u ON u.id = s.property_unit_id`
@@ -84,7 +95,8 @@ const subSelect = `
 func scanSub(r pgx.CollectableRow) (Submission, error) {
 	var s Submission
 	err := r.Scan(&s.ID, &s.OrganisationID, &s.Organisation, &s.PropertyUnitID, &s.PropertyLabel, &s.Status,
-		&s.CustomerNote, &s.SubmittedAt, &s.DueAt, &s.ReviewerID, &s.DecidedAt, &s.DecisionReason, &s.CreatedAt)
+		&s.CustomerNote, &s.SubmittedAt, &s.DueAt, &s.ReviewerID, &s.DecidedAt, &s.DecisionReason, &s.CreatedAt,
+		&s.FileCount, &s.IsOverdue)
 	return s, err
 }
 
@@ -139,65 +151,107 @@ func (s *Service) files(ctx context.Context, q db.DBTX, subID uuid.UUID) ([]File
 	return pgx.CollectRows(rows, pgx.RowToStructByPos[File])
 }
 
-// ListMine lists the caller organisation's submissions.
-func (s *Service) ListMine(ctx context.Context, p *auth.Principal) ([]Submission, error) {
-	rows, err := s.pool.Query(ctx, subSelect+` WHERE s.organisation_id = $1 ORDER BY s.created_at DESC LIMIT 200`, p.OrgID)
-	if err != nil {
-		return nil, err
-	}
-	return pgx.CollectRows(rows, scanSub)
+type createdKey struct {
+	At time.Time `json:"a"`
+	ID uuid.UUID `json:"i"`
 }
 
-// AddFile uploads one file to a draft (or needs-info) submission.
-func (s *Service) AddFile(ctx context.Context, p *auth.Principal, subID uuid.UUID, filename string, body io.Reader) (uuid.UUID, error) {
+// Statuses are the submission statuses.
+var Statuses = []string{"draft", "submitted", "in_review", "needs_info", "accepted", "rejected", "withdrawn"}
+
+// ListMine lists the caller organisation's submissions, newest first,
+// optionally with one status.
+func (s *Service) ListMine(ctx context.Context, p *auth.Principal, status string, pp page.Params) (page.Page[Submission], error) {
+	if status != "" && !slices.Contains(Statuses, status) {
+		return page.Page[Submission]{}, apperr.BadRequest("unknown status")
+	}
+	var k createdKey
+	has, err := pp.Decode(&k)
+	if err != nil {
+		return page.Page[Submission]{}, err
+	}
+	rows, err := s.pool.Query(ctx, subSelect+`
+	 WHERE s.organisation_id = $1 AND ($2 = '' OR s.status = $2)
+	   AND (NOT $3::boolean OR (s.created_at, s.id) < ($4, $5))
+	 ORDER BY s.created_at DESC, s.id DESC LIMIT $6`, p.OrgID, status, has, k.At, k.ID, pp.Fetch())
+	if err != nil {
+		return page.Page[Submission]{}, err
+	}
+	l, err := pgx.CollectRows(rows, scanSub)
+	if err != nil {
+		return page.Page[Submission]{}, err
+	}
+	return page.Build(l, pp, func(x Submission) any { return createdKey{At: x.CreatedAt, ID: x.ID} }), nil
+}
+
+// MaxFiles bounds a submission.
+const MaxFiles = 20
+
+// AttachUpload attaches the caller's completed upload to a draft (or
+// needs-info) submission. It is idempotent on the upload: repeating returns
+// the same file with created=false.
+func (s *Service) AttachUpload(ctx context.Context, p *auth.Principal, subID, uploadID uuid.UUID) (*File, bool, error) {
 	if err := p.Require(auth.PermSubmissionCreate); err != nil {
-		return uuid.Nil, err
+		return nil, false, err
 	}
-	filename = cleanFilename(filename)
-	sub, err := s.Get(ctx, p, subID)
-	if err != nil {
-		return uuid.Nil, err
-	}
-	if sub.OrganisationID != p.OrgID {
-		return uuid.Nil, apperr.NotFound("submission not found")
-	}
-	if sub.Status != "draft" && sub.Status != "needs_info" {
-		return uuid.Nil, apperr.Conflict("files can only be added before submitting or when the team asks for more information")
-	}
-	if len(sub.Files) >= 20 {
-		return uuid.Nil, apperr.Invalid("a submission can hold at most 20 files")
-	}
-	fileID := ids.New()
-	stored, err := s.docs.PutUpload(ctx, "upl/"+fileID.String(), body)
-	if err != nil {
-		return uuid.Nil, err
-	}
-	err = db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
-		// re-check status under lock: the submission may have been submitted
-		// in another tab between our read and now
+	var fileID uuid.UUID
+	created := true
+	err := db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
+		fileID, created = ids.New(), true
 		var status string
-		if err := tx.QueryRow(ctx, `SELECT status FROM portal.submission WHERE id = $1 AND organisation_id = $2 FOR UPDATE`,
-			subID, p.OrgID).Scan(&status); err != nil {
+		var nFiles int
+		err := tx.QueryRow(ctx, `
+			SELECT s.status, (SELECT count(*) FROM portal.submission_file f WHERE f.submission_id = s.id)
+			  FROM portal.submission s WHERE s.id = $1 AND s.organisation_id = $2 FOR UPDATE`, subID, p.OrgID).Scan(&status, &nFiles)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return apperr.NotFound("submission not found")
+		}
+		if err != nil {
+			return err
+		}
+		taken, err := upload.Consume(ctx, tx, p.ActorID, uploadID, "submission:"+subID.String(), s.now())
+		if err != nil {
+			return err
+		}
+		if taken.Again {
+			created = false
+			err := tx.QueryRow(ctx, `SELECT id FROM portal.submission_file WHERE submission_id = $1 AND object_key = $2`,
+				subID, taken.Stored.Key).Scan(&fileID)
+			if errors.Is(err, pgx.ErrNoRows) {
+				return apperr.Conflict("this upload is already attached elsewhere").WithCode(upload.CodeConsumed)
+			}
 			return err
 		}
 		if status != "draft" && status != "needs_info" {
-			return apperr.Conflict("this submission can no longer take files")
+			return apperr.Conflict("files can only be added before submitting or when the team asks for more information")
 		}
-		_, err := tx.Exec(ctx, `
+		if nFiles >= MaxFiles {
+			return apperr.Invalid("a submission can hold at most %d files", MaxFiles)
+		}
+		_, err = tx.Exec(ctx, `
 			INSERT INTO portal.submission_file (id, submission_id, uploaded_by, object_key, encryption_key_id,
 			                                    content_sha256, size_bytes, media_type, original_filename)
 			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
-			fileID, subID, p.ActorID, stored.Key, stored.EncryptionKID, stored.SHA256[:], stored.Size, stored.MediaType, filename)
+			fileID, subID, p.ActorID, taken.Stored.Key, taken.Stored.EncryptionKID, taken.Stored.SHA256[:],
+			taken.Stored.Size, taken.Stored.MediaType, upload.CleanFilename(taken.Filename))
 		if db.ConstraintName(err) == "submission_file_content_uq" {
 			return apperr.Conflict("this file is already attached to the submission")
 		}
 		return err
 	})
 	if err != nil {
-		_ = s.docs.DeleteObject(context.WithoutCancel(ctx), stored.Key)
-		return uuid.Nil, err
+		return nil, false, err
 	}
-	return fileID, nil
+	files, err := s.files(ctx, s.pool, subID)
+	if err != nil {
+		return nil, false, err
+	}
+	for _, f := range files {
+		if f.ID == fileID {
+			return &f, created, nil
+		}
+	}
+	return nil, false, fmt.Errorf("review: attached file %s not found", fileID)
 }
 
 // Submit sends a draft or needs-info submission to the review queue.
@@ -257,17 +311,37 @@ func (s *Service) Withdraw(ctx context.Context, p *auth.Principal, subID uuid.UU
 	return nil
 }
 
-// Queue lists open review work, overdue first.
-func (s *Service) Queue(ctx context.Context, p *auth.Principal) ([]Submission, error) {
+type queueKey struct {
+	NeedsInfo bool      `json:"n"`
+	Due       time.Time `json:"d"`
+	ID        uuid.UUID `json:"i"`
+}
+
+// Queue lists open review work: most urgent first, needs-info last.
+func (s *Service) Queue(ctx context.Context, p *auth.Principal, pp page.Params) (page.Page[Submission], error) {
 	if err := p.Require(auth.PermReviewWork); err != nil {
-		return nil, err
+		return page.Page[Submission]{}, err
 	}
-	rows, err := s.pool.Query(ctx, subSelect+` WHERE s.status IN ('submitted','in_review','needs_info')
-	                                            ORDER BY s.status = 'needs_info', s.due_at NULLS LAST LIMIT 200`)
+	var k queueKey
+	has, err := pp.Decode(&k)
 	if err != nil {
-		return nil, err
+		return page.Page[Submission]{}, err
 	}
-	return pgx.CollectRows(rows, scanSub)
+	// due_at is set for every queued status (submission_submitted_has_due).
+	rows, err := s.pool.Query(ctx, subSelect+`
+	 WHERE s.status IN ('submitted','in_review','needs_info')
+	   AND (NOT $1::boolean OR (s.status = 'needs_info', s.due_at, s.id) > ($2, $3, $4))
+	 ORDER BY s.status = 'needs_info', s.due_at, s.id LIMIT $5`, has, k.NeedsInfo, k.Due, k.ID, pp.Fetch())
+	if err != nil {
+		return page.Page[Submission]{}, err
+	}
+	l, err := pgx.CollectRows(rows, scanSub)
+	if err != nil {
+		return page.Page[Submission]{}, err
+	}
+	return page.Build(l, pp, func(x Submission) any {
+		return queueKey{NeedsInfo: x.Status == "needs_info", Due: *x.DueAt, ID: x.ID}
+	}), nil
 }
 
 // Claim assigns a specific submitted item to the reviewer. The conditional
@@ -459,40 +533,34 @@ func (s *Service) accept(ctx context.Context, p *auth.Principal, subID uuid.UUID
 
 // FileContent returns an uploaded file's bytes to its own organisation or a
 // reviewer.
-func (s *Service) FileContent(ctx context.Context, p *auth.Principal, subID, fileID uuid.UUID) ([]byte, string, error) {
+func (s *Service) FileContent(ctx context.Context, p *auth.Principal, subID, fileID uuid.UUID) (*FileBody, error) {
 	sub, err := s.Get(ctx, p, subID)
 	if err != nil {
-		return nil, "", err
+		return nil, err
 	}
-	var key, media string
-	err = s.pool.QueryRow(ctx, `SELECT object_key, media_type FROM portal.submission_file WHERE id = $1 AND submission_id = $2`,
-		fileID, sub.ID).Scan(&key, &media)
+	var key string
+	var sha []byte
+	out := &FileBody{}
+	err = s.pool.QueryRow(ctx, `SELECT object_key, media_type, original_filename, content_sha256 FROM portal.submission_file
+	                             WHERE id = $1 AND submission_id = $2`, fileID, sub.ID).Scan(&key, &out.MediaType, &out.Filename, &sha)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, "", apperr.NotFound("file not found")
+		return nil, apperr.NotFound("file not found")
 	}
 	if err != nil {
-		return nil, "", err
+		return nil, err
 	}
-	b, err := s.docs.ReadObject(ctx, key)
-	return b, media, err
+	if out.Bytes, err = s.docs.ReadObject(ctx, key); err != nil {
+		return nil, err
+	}
+	if got := sha256.Sum256(out.Bytes); !bytes.Equal(got[:], sha) {
+		return nil, fmt.Errorf("review: stored file %s does not match its recorded hash", fileID)
+	}
+	out.SHA256 = hex.EncodeToString(sha)
+	return out, nil
 }
 
-func cleanFilename(n string) string {
-	n = strings.TrimSpace(n)
-	if i := strings.LastIndexAny(n, `/\`); i >= 0 {
-		n = n[i+1:]
-	}
-	n = strings.Map(func(r rune) rune {
-		if r < 0x20 || r == 0x7f || r == '"' {
-			return -1
-		}
-		return r
-	}, n)
-	if n == "" {
-		n = "upload"
-	}
-	if len(n) > 255 {
-		n = n[:255]
-	}
-	return n
+// FileBody is an uploaded file's content.
+type FileBody struct {
+	Filename, MediaType, SHA256 string
+	Bytes                       []byte
 }

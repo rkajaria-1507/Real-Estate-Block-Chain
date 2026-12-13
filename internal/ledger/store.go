@@ -94,9 +94,9 @@ func scanEntry(row pgx.Row) (Entry, error) {
 
 // VerifyResult reports the outcome of a verification run.
 type VerifyResult struct {
-	Checked     int64
-	FirstBadSeq *int64 // nil means intact
-	Reason      string
+	Checked     int64  `json:"checked"`
+	FirstBadSeq *int64 `json:"firstBadSeq"` // nil means intact
+	Reason      string `json:"reason,omitempty"`
 }
 
 // VerifyGo recomputes every hash in Go, independent of the SQL function,
@@ -159,4 +159,39 @@ func VerifySQL(ctx context.Context, q db.DBTX) (VerifyResult, error) {
 		res.Reason = "ledger.verify_chain reported a mismatch"
 	}
 	return res, err
+}
+
+// Before returns up to limit entries with seq < before (0: from the head),
+// newest first, optionally only those about one entity type and/or id.
+func Before(ctx context.Context, q db.DBTX, before int64, entityType string, entityID *uuid.UUID, limit int) ([]Entry, error) {
+	rows, err := q.Query(ctx, `SELECT seq, recorded_at, entity_type, entity_id, event, payload_sha256, prev_hash, entry_hash, actor_id
+	                             FROM ledger.entry
+	                            WHERE ($1 = 0 OR seq < $1) AND ($2 = '' OR entity_type = $2) AND ($3::uuid IS NULL OR entity_id = $3)
+	                            ORDER BY seq DESC LIMIT $4`, before, entityType, entityID, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Entry
+	for rows.Next() {
+		e, err := scanEntry(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, e)
+	}
+	return out, rows.Err()
+}
+
+// Get returns entry seq, or nil when there is none.
+func Get(ctx context.Context, q db.DBTX, seq int64) (*Entry, error) {
+	e, err := scanEntry(q.QueryRow(ctx, `SELECT seq, recorded_at, entity_type, entity_id, event, payload_sha256, prev_hash, entry_hash, actor_id
+	                                       FROM ledger.entry WHERE seq = $1`, seq))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &e, nil
 }
