@@ -14,9 +14,9 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 )
 
-// IdP is a stand-in for Supabase Auth: it serves a JWKS and mints ES256
+// IDP is a stand-in for Supabase Auth: it serves a JWKS and mints ES256
 // access tokens with the claims Supabase puts in them.
-type IdP struct {
+type IDP struct {
 	URL    string // issuer
 	key    *ecdsa.PrivateKey
 	kid    string
@@ -25,17 +25,17 @@ type IdP struct {
 
 var (
 	idpOnce sync.Once
-	idp     *IdP
+	idp     *IDP
 )
 
 // Provider returns the process-wide test identity provider.
-func Provider() *IdP {
+func Provider() *IDP {
 	idpOnce.Do(func() {
 		k, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 		if err != nil {
 			panic(err)
 		}
-		p := &IdP{key: k, kid: "test-key-1"}
+		p := &IDP{key: k, kid: "test-key-1"}
 		b64 := func(b []byte) string { return base64.RawURLEncoding.EncodeToString(b) }
 		x, y := make([]byte, 32), make([]byte, 32)
 		k.X.FillBytes(x)
@@ -54,7 +54,7 @@ func Provider() *IdP {
 }
 
 // JWKSURL is where the keys are served.
-func (p *IdP) JWKSURL() string { return p.server.URL + "/auth/v1/.well-known/jwks.json" }
+func (p *IDP) JWKSURL() string { return p.server.URL + "/auth/v1/.well-known/jwks.json" }
 
 // TokenOpts adjusts a minted token.
 type TokenOpts struct {
@@ -65,7 +65,7 @@ type TokenOpts struct {
 }
 
 // Token mints an access token for subject.
-func (p *IdP) Token(subject string, o TokenOpts) string {
+func (p *IDP) Token(subject string, o TokenOpts) string {
 	if o.AAL == "" {
 		o.AAL = "aal2"
 	}

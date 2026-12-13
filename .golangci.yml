@@ -1,0 +1,72 @@
+version: "2"
+
+run:
+  timeout: 5m
+  tests: true
+
+linters:
+  default: none
+  enable:
+    - bodyclose
+    - copyloopvar
+    - errcheck
+    - errorlint
+    - gosec
+    - govet
+    - ineffassign
+    - misspell
+    - noctx
+    - revive
+    - rowserrcheck
+    - sqlclosecheck
+    - staticcheck
+    - unconvert
+    - unused
+    - usestdlibvars
+  settings:
+    misspell:
+      # The product is written in British English (organisation, normalise).
+      locale: UK
+      # Library identifiers and Postgres terms keep their US spelling.
+      ignore-rules: [sanitize, serialization]
+    revive:
+      rules:
+        - name: exported
+          arguments: [disableStutteringCheck]
+        - name: package-comments
+        - name: var-naming
+        - name: indent-error-flow
+        - name: errorf
+        - name: error-strings
+        - name: error-return
+        - name: receiver-naming
+        - name: increment-decrement
+        - name: unused-parameter
+          disabled: true
+    gosec:
+      excludes:
+        # Integer conversions here are bounded by validation (sizes, part numbers).
+        - G115
+  exclusions:
+    generated: strict
+    presets:
+      - std-error-handling
+    rules:
+      # Tests build fixtures with fixed keys, temporary files and local URLs.
+      - path: _test\.go
+        linters: [gosec, noctx, bodyclose]
+      - path: internal/testutil/
+        linters: [gosec]
+      # Anchoring internals belong to the anchoring workstream; this branch
+      # only keeps them compiling.
+      - path: internal/chain/
+        linters: [errorlint, gosec]
+
+formatters:
+  enable:
+    - gofmt
+    - goimports
+  settings:
+    goimports:
+      local-prefixes:
+        - github.com/rkajaria-1507/real-estate-block-chain

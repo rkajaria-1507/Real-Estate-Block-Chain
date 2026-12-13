@@ -1,6 +1,7 @@
 package page
 
 import (
+	"net/http"
 	"net/http/httptest"
 	"testing"
 	"time"
@@ -11,7 +12,7 @@ func TestRoundTripAndBuild(t *testing.T) {
 		At time.Time `json:"a"`
 		ID string    `json:"i"`
 	}
-	r := httptest.NewRequest("GET", "/x?limit=2", nil)
+	r := httptest.NewRequest(http.MethodGet, "/x?limit=2", nil)
 	p, err := FromRequest(r)
 	if err != nil || p.Limit != 2 || p.Fetch() != 3 {
 		t.Fatalf("params: %+v %v", p, err)
@@ -32,7 +33,7 @@ func TestRoundTripAndBuild(t *testing.T) {
 
 func TestBadParams(t *testing.T) {
 	for _, q := range []string{"limit=0", "limit=101", "limit=x"} {
-		if _, err := FromRequest(httptest.NewRequest("GET", "/x?"+q, nil)); err == nil {
+		if _, err := FromRequest(httptest.NewRequest(http.MethodGet, "/x?"+q, nil)); err == nil {
 			t.Errorf("%s accepted", q)
 		}
 	}

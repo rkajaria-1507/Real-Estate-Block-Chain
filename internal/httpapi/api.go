@@ -222,5 +222,8 @@ func serveFile(w http.ResponseWriter, media, filename, sha string, b []byte) {
 		hd.Set("X-Content-SHA256", sha)
 	}
 	w.WriteHeader(http.StatusOK)
-	_, _ = w.Write(b)
+	// G705: stored bytes are served as a download of their sniffed type with
+	// nosniff and a deny-all CSP, never rendered as HTML by the API.
+	_, _ = w.Write(b) //nolint:gosec // see above
+
 }

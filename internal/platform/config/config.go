@@ -19,6 +19,7 @@ import (
 // organisations that asked for them (doc 05 s5). Undecided: default off.
 type SharingMode string
 
+// Sharing modes.
 const (
 	SharingOff     SharingMode = "off"
 	SharingCatalog SharingMode = "catalog"
@@ -167,7 +168,8 @@ func Load() (Config, error) {
 	}
 	for name, raw := range map[string]string{"AUTH_ISSUER": c.Auth.Issuer, "AUTH_JWKS_URL": c.Auth.JWKSURL} {
 		u, err := url.Parse(raw)
-		if err != nil || u.Host == "" || (u.Scheme != "https" && !(localEnv && u.Scheme == "http")) {
+		plainHTTPAllowed := localEnv && u != nil && u.Scheme == "http"
+		if err != nil || u.Host == "" || (u.Scheme != "https" && !plainHTTPAllowed) {
 			errs = append(errs, fmt.Errorf("%s must be an https URL", name))
 		}
 	}

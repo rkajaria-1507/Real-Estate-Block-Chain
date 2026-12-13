@@ -14,7 +14,7 @@ func samplePDF(title string, lines []string) []byte {
 	content.WriteString("BT /F1 9 Tf 56 760 Td (SAMPLE DOCUMENT - FICTIONAL DATA FOR A SOFTWARE PROTOTYPE - NOT A REAL RECORD) Tj ET\n")
 	y := 730
 	for _, l := range lines {
-		content.WriteString(fmt.Sprintf("BT /F1 11 Tf 56 %d Td (%s) Tj ET\n", y, esc(l)))
+		fmt.Fprintf(&content, "BT /F1 11 Tf 56 %d Td (%s) Tj ET\n", y, esc(l))
 		y -= 18
 	}
 	objs := []string{

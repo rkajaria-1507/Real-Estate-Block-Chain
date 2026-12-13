@@ -338,13 +338,14 @@ func ParseJWKS(r io.Reader) (map[string]jwk, error) {
 			if k.Crv != "P-256" || (k.Alg != "" && k.Alg != "ES256") {
 				continue
 			}
-			x, err1 := b64int(k.X)
-			y, err2 := b64int(k.Y)
-			if err1 != nil || err2 != nil {
+			x, err1 := base64.RawURLEncoding.DecodeString(k.X)
+			y, err2 := base64.RawURLEncoding.DecodeString(k.Y)
+			if err1 != nil || err2 != nil || len(x) != 32 || len(y) != 32 {
 				continue
 			}
-			pub := &ecdsa.PublicKey{Curve: elliptic.P256(), X: x, Y: y}
-			if !pub.Curve.IsOnCurve(x, y) { //nolint:staticcheck // explicit on-curve check of untrusted input
+			// ParseUncompressedPublicKey rejects points not on the curve.
+			pub, err := ecdsa.ParseUncompressedPublicKey(elliptic.P256(), append(append([]byte{4}, x...), y...))
+			if err != nil {
 				continue
 			}
 			out[k.Kid] = jwk{alg: "ES256", key: pub}

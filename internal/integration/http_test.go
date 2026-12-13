@@ -169,7 +169,7 @@ func TestSeedAndHTTPSurface(t *testing.T) {
 		cl.json(call{method: "POST", path: p + "/unlock", token: associate, header: key}, 201, nil)
 		cl.json(call{method: "POST", path: p + "/unlock", token: associate, header: key}, 200, nil)
 		res, body := cl.do(call{method: "GET", path: p + "/download?purpose=loan+file+check", token: advocate})
-		if res.StatusCode != 200 {
+		if res.StatusCode != http.StatusOK {
 			t.Fatalf("download = %d", res.StatusCode)
 		}
 		sum := sha256.Sum256(body)
@@ -259,11 +259,11 @@ func TestSeedAndHTTPSurface(t *testing.T) {
 		// Anchor, as the cron job would.
 		cl.json(call{method: "GET", path: "/ledger/checkpoints", token: admin}, 200, nil)
 		res, _ := cl.do(call{method: "GET", path: "/internal/cron/anchor"})
-		if res.StatusCode != 404 {
+		if res.StatusCode != http.StatusNotFound {
 			t.Fatalf("cron without the secret must look absent, got %d", res.StatusCode)
 		}
 		res, _ = cl.do(call{method: "GET", path: "/internal/cron/anchor", header: map[string]string{"Authorization": "Bearer " + cronSecret}})
-		if res.StatusCode != 200 {
+		if res.StatusCode != http.StatusOK {
 			t.Fatalf("cron anchor = %d", res.StatusCode)
 		}
 		var proof struct {
@@ -289,11 +289,11 @@ func TestSeedAndHTTPSurface(t *testing.T) {
 			t.Fatalf("public head = %+v", head)
 		}
 		res, _ = cl.do(call{method: "GET", path: "/internal/cron/verify", header: map[string]string{"Authorization": "Bearer " + cronSecret}})
-		if res.StatusCode != 200 {
+		if res.StatusCode != http.StatusOK {
 			t.Fatalf("cron verify = %d", res.StatusCode)
 		}
 		res, _ = cl.do(call{method: "GET", path: "/internal/cron/sweep", header: map[string]string{"Authorization": "Bearer " + cronSecret}})
-		if res.StatusCode != 200 {
+		if res.StatusCode != http.StatusOK {
 			t.Fatalf("cron sweep = %d", res.StatusCode)
 		}
 	})
@@ -316,7 +316,7 @@ func TestSeedAndHTTPSurface(t *testing.T) {
 		}
 		part := func(n int) []byte { return data[(n-1)*u.PartSize : min(n*u.PartSize, len(data))] }
 		res, _ := cl.do(call{method: "PUT", path: "/uploads/" + u.ID + "/parts/1", token: owner, body: string(part(1)[:10]), malformed: true})
-		if res.StatusCode != 415 {
+		if res.StatusCode != http.StatusUnsupportedMediaType {
 			t.Fatalf("part as JSON = %d, want 415", res.StatusCode)
 		}
 		cl.problem(call{method: "POST", path: "/uploads/" + u.ID + "/complete", token: owner}, 409, "upload_incomplete")
@@ -349,7 +349,7 @@ func TestSeedAndHTTPSurface(t *testing.T) {
 		cl.json(call{method: "POST", path: "/submissions/" + sub.ID + "/files", token: owner, body: map[string]string{"uploadId": u.ID}}, 201, &f)
 		cl.json(call{method: "POST", path: "/submissions/" + sub.ID + "/files", token: owner, body: map[string]string{"uploadId": u.ID}}, 200, nil)
 		res, body := cl.do(call{method: "GET", path: "/submissions/" + sub.ID + "/files/" + f.ID + "/content", token: owner})
-		if res.StatusCode != 200 || len(body) != len(data) || !strings.Contains(res.Header.Get("Content-Disposition"), "Mutation") {
+		if res.StatusCode != http.StatusOK || len(body) != len(data) || !strings.Contains(res.Header.Get("Content-Disposition"), "Mutation") {
 			t.Fatalf("file content: %d %d %q", res.StatusCode, len(body), res.Header.Get("Content-Disposition"))
 		}
 		cl.json(call{method: "POST", path: "/submissions/" + sub.ID + "/submit", token: owner}, 200, &sub)
@@ -536,7 +536,7 @@ func TestSeedAndHTTPSurface(t *testing.T) {
 		for range 3 {
 			res, _ = cl.do(call{method: "POST", path: "/public/access-requests", body: req})
 		}
-		if res.StatusCode != 429 || res.Header.Get("Retry-After") == "" {
+		if res.StatusCode != http.StatusTooManyRequests || res.Header.Get("Retry-After") == "" {
 			t.Fatalf("6th access request = %d (Retry-After %q), want 429", res.StatusCode, res.Header.Get("Retry-After"))
 		}
 	})
@@ -615,7 +615,7 @@ func TestSeedAndHTTPSurface(t *testing.T) {
 		// An abandoned upload can be removed.
 		cl.json(call{method: "POST", path: "/uploads", token: associate, body: map[string]any{"filename": "x.pdf", "size": 10}}, 201, &u)
 		res, _ = cl.do(call{method: "DELETE", path: "/uploads/" + u.ID, token: associate})
-		if res.StatusCode != 204 {
+		if res.StatusCode != http.StatusNoContent {
 			t.Fatalf("abort = %d", res.StatusCode)
 		}
 		cl.problem(call{method: "GET", path: "/uploads/" + u.ID, token: associate}, 404, "not_found")

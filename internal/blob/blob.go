@@ -103,11 +103,11 @@ func (s *FSStore) Put(ctx context.Context, key string, r io.Reader, maxBytes int
 	}
 	defer os.Remove(tmp.Name()) // no-op after a successful rename
 	if _, err := tmp.Write(sealed); err != nil {
-		tmp.Close()
+		_ = tmp.Close()
 		return Stored{}, err
 	}
 	if err := tmp.Sync(); err != nil {
-		tmp.Close()
+		_ = tmp.Close()
 		return Stored{}, err
 	}
 	if err := tmp.Close(); err != nil {
@@ -125,7 +125,8 @@ func (s *FSStore) Get(_ context.Context, key string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	raw, err := os.ReadFile(p)
+	raw, err := os.ReadFile(p) //nolint:gosec // G304: p comes from s.path, which validates the key and keeps it under the root
+
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, apperr.NotFound("document content is no longer available")
 	}
