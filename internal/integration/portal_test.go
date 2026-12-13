@@ -9,14 +9,17 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 
 	"github.com/rkajaria-1507/real-estate-block-chain/internal/app"
 	"github.com/rkajaria-1507/real-estate-block-chain/internal/apperr"
 	"github.com/rkajaria-1507/real-estate-block-chain/internal/auth"
 	"github.com/rkajaria-1507/real-estate-block-chain/internal/documents"
+	"github.com/rkajaria-1507/real-estate-block-chain/internal/integrity"
 	"github.com/rkajaria-1507/real-estate-block-chain/internal/page"
 	"github.com/rkajaria-1507/real-estate-block-chain/internal/platform/config"
 	"github.com/rkajaria-1507/real-estate-block-chain/internal/platform/dates"
+	"github.com/rkajaria-1507/real-estate-block-chain/internal/platform/db"
 	"github.com/rkajaria-1507/real-estate-block-chain/internal/property"
 	"github.com/rkajaria-1507/real-estate-block-chain/internal/review"
 	"github.com/rkajaria-1507/real-estate-block-chain/internal/searchreq"
@@ -370,5 +373,33 @@ func TestSearchRequestRules(t *testing.T) {
 	// starting sourcing put the property on the requester's list
 	if _, err := w.a.Properties.Get(ctx, w.firm, unit); err != nil {
 		t.Fatalf("matched property should now be on the firm's list: %v", err)
+	}
+}
+
+// A document row changed behind the ledger (here by an owner bypassing the
+// immutability trigger) is caught by the re-hash, though the chain itself
+// still verifies.
+func TestIntegrityCatchesEditedRows(t *testing.T) {
+	w := setup(t)
+	ctx := context.Background()
+	unit := w.flat(t, w.firm, "110999000099")
+	doc := w.sourced(t, unit, w.firm, "kmc_assessment", "110999000099", "2024-03-31", "tamper")
+	rep, err := integrity.Run(ctx, w.a.Pool)
+	if err != nil || !rep.Intact || rep.Snapshots.Checked != 1 {
+		t.Fatalf("before: %+v %v", rep, err)
+	}
+	err = db.InTx(ctx, w.a.Pool, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `SET LOCAL session_replication_role = replica`); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `UPDATE registry.source_snapshot SET record_as_of = '2025-03-31' WHERE id = $1`, doc)
+		return err
+	})
+	if err != nil {
+		t.Skipf("cannot bypass triggers as this role: %v", err)
+	}
+	rep, err = integrity.Run(ctx, w.a.Pool)
+	if err != nil || rep.Intact || rep.Go.FirstBadSeq != nil || len(rep.Snapshots.Mismatched) != 1 || rep.Snapshots.Mismatched[0] != doc {
+		t.Fatalf("after edit: %+v %v", rep, err)
 	}
 }

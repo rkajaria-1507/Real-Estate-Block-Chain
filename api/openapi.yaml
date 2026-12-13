@@ -1255,8 +1255,9 @@ paths:
       operationId: acceptInvitation
       summary: Join the organisation an invitation is for
       description: |
-        Needs a valid token whose `email` equals the invited email and is
-        verified. Creates the member in one transaction; the invitation is
+        Needs a valid token whose `email` equals the invited email and has
+        been confirmed with the identity provider (`email_verified`).
+        Creates the member in one transaction; the invitation is
         single-use. A caller who is already a member answers 409
         `already_member`. Rate limited.
       requestBody:
