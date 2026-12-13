@@ -81,6 +81,7 @@ zero manual steps; any unavoidable one is batched and asked once.
 | [0007](adr/0007-nextjs-web-go-api.md) | Next.js web app as BFF in `web/`; Go stays a JSON-only API at repo root | A polished, accessible product UI needs a component model and client interactivity; domain logic stays in Go where it is tested |
 | [0008](adr/0008-supabase-auth.md) | Supabase Auth is the identity provider; Go verifies JWTs via JWKS and owns authorisation | Do not hand-roll password reset, MFA, refresh rotation; keep authz where the data is |
 | [0009](adr/0009-chunked-uploads.md) | Uploads go through the API in ≤ 4 MB chunks, hashed and encrypted server-side, behind `blob.Store` | Vercel caps bodies at 4.5 MB; avoids a new vendor and keeps encryption keys ours |
+| [0011](adr/0011-checkpoint-witnesses.md) | Signed checkpoints witnessed by RFC 3161 + Base L2 anchor | Two independent witnesses, public verifiability, ~$10-30/month |
 | [0010](adr/0010-environments-and-delivery.md) | `main` deploys production; every PR gets a preview; migrations run from CI, not on cold start | Raghav's branching rule; least privilege at runtime |
 
 ### 2.2 Why not a single Next.js app (drop Go)?
@@ -179,12 +180,21 @@ the scaling step (§9).
 The Postgres hash chain is the system of record; batches of entries are
 committed as Merkle roots and anchored externally so tampering by anyone,
 including us, is detectable. The anchor backend is pluggable
-(`chain.Anchorer`). Production refuses `simulated`. The production backend is
-decided by the research thread (public L2 contract / OpenTimestamps /
-RFC 3161, Fabric once a second organisation runs a node) and folded in here
-as ADR 0011 when it lands. The product surfaces the proof everywhere it
-matters: document integrity panel, public check page, ledger explorer, and a
-downloadable proof JSON a third party can verify without us.
+(`chain.Anchorer`). Production refuses `simulated`.
+
+Adopted from the research thread ([spec](research/anchoring-spec.md), ADR
+0011): one method-independent **signed checkpoint** per batch (RFC 8785 JCS
+body, RFC 6962 Merkle root, ECDSA P-256 signature, chained by
+`prev_checkpoint_hash`), stamped by every witness: an **RFC 3161 timestamp**
+and an **anchor on Base** (Sepolia for preview, mainnet 8453 for production)
+through a tiny non-upgradeable `CheckpointAnchor` contract. Fabric leaves the
+launch path but keeps its adapter. Anchoring runs every 10 minutes (Supabase
+`pg_cron` + `pg_net` calling the cron endpoint) and loops until caught up.
+Keys: AWS KMS via Vercel OIDC in production; env keys only on testnet.
+
+The product surfaces the proof everywhere it matters: document integrity
+panel, public check page, ledger explorer, and a downloadable proof bundle a
+third party can verify without us (seven steps in the spec).
 
 ## 7. API changes (Go)
 
@@ -231,7 +241,7 @@ downloadable proof JSON a third party can verify without us.
 2. Custom SMTP for Supabase Auth on our own domain (default SMTP only mails
    project team members).
 3. Rotate every secret that was posted during the prototype.
-4. Production anchor backend live (ADR 0011).
+4. Production witnesses live: Base mainnet contract deployed and reviewed, KMS keys via OIDC, Indian CA TSA contract (ADR 0011).
 5. Privacy notice and terms reviewed by counsel; DPDP consent text in invites.
 6. Backups: PITR or nightly logical dump to separate storage.
 

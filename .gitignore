@@ -15,3 +15,4 @@ vendor/
 .DS_Store
 # Local runtime data
 var/
+chaincode/recordanchor/recordanchor
