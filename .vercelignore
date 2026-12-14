@@ -6,6 +6,5 @@
 /chaincode/
 /api/
 /*.md
-/web/
 /contracts/
 /e2e/
