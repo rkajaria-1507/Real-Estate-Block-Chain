@@ -1,5 +1,16 @@
 # CI/CD and the main branch
 
+> **Status (14 Dec 2026):** this pipeline was merged without ever having run.
+> GitHub Actions refuses every job on this account ("account is locked due
+> to a billing issue"), so PR 4 was merged with CI skipped, at the owner's
+> request. Until the lock is cleared, nothing below is enforced. Once it is:
+> 1. Re-run the `CI`, `Security` and `PR` workflows on `main` and fix
+>    anything red.
+> 2. Import `.github/rulesets/protect-main.json` (Settings > Rules >
+>    Rulesets > New ruleset > Import a ruleset) so that `ci-ok`,
+>    `security-ok` and `pr-title` become required again.
+> 3. Delete this note.
+
 ## Branching model
 
 - `main` is the only long-lived branch and the only one deployed to production.
