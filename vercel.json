@@ -1,0 +1,18 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": "go",
+  "regions": [
+    "bom1"
+  ],
+  "ignoreCommand": "bash scripts/ci/vercel-ignore.sh",
+  "crons": [
+    {
+      "path": "/internal/cron/anchor",
+      "schedule": "30 0 * * *"
+    },
+    {
+      "path": "/internal/cron/sweep",
+      "schedule": "45 0 * * *"
+    }
+  ]
+}

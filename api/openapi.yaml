@@ -1,0 +1,2678 @@
+openapi: 3.1.0
+info:
+  title: Dalil API
+  version: 1.0.0
+  summary: West Bengal property-records platform (documents, review, search requests, tamper-evident ledger).
+  description: |
+    JSON API behind the Dalil web app. The web app (Next.js BFF) calls it
+    server-side with the user's Supabase access token:
+    `Authorization: Bearer <JWT>`. Browsers never call it directly, so there is
+    no CORS.
+
+    Conventions
+
+    * Ids are UUIDs (v7 for rows we create). Timestamps are RFC 3339 in UTC;
+      record dates (`recordAsOf`) are `YYYY-MM-DD`.
+    * Errors are RFC 9457 problem documents (`application/problem+json`) with a
+      stable machine-readable `code` (see `Problem`).
+    * A resource you may not see answers 404, never 403, so ids cannot be
+      probed. 403 means "you are known, but this action is not allowed".
+    * Every list is cursor-paginated: `?limit=` (default 25, max 100) and
+      `?cursor=` (opaque; copy `nextCursor` from the previous page; `null`
+      means the end).
+    * Every response carries `X-Request-ID` (echoed if the caller sent a sane
+      one). Quote it when reporting a problem.
+    * Wording follows ADR 0004: fields describe what a source showed and
+      when, never a judgement about the record itself.
+    * Authorisation: the token's `sub` must belong to an active member of an
+      active organisation (`no_membership` / `account_inactive` otherwise).
+      Platform staff and organisation admins must have completed two-factor
+      sign-in (`aal2`) when MFA is enforced (`mfa_required`).
+    * Checkpoint signing keys and EVM submitter accounts are published, outside
+      this API's base path, at `GET /.well-known/ledger-keys.json`
+      (`{log_id, keys: [{key_id, alg, public_key_pem, jwk, valid_from,
+      valid_to}], evm: [{chain_id, contract, submitter}]}`).
+  license:
+    name: Proprietary
+servers:
+  - url: /api/v1
+security:
+  - bearerAuth: []
+tags:
+  - { name: public, description: "Unauthenticated, rate limited, no personal data" }
+  - { name: account, description: The caller }
+  - { name: organisations, description: "Organisations, members and invitations" }
+  - { name: access-requests, description: Requests for access from the public site }
+  - { name: reference, description: Reference data }
+  - { name: properties }
+  - { name: documents, description: Document bank }
+  - { name: uploads, description: Chunked uploads (ADR 0009) }
+  - { name: submissions, description: Customer uploads into the review queue }
+  - { name: review, description: Platform reviewers }
+  - { name: search-requests, description: Requests for missing records and the sourcing queue }
+  - { name: ledger, description: Tamper-evident ledger (staff) }
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Supabase Auth access token (ES256/RS256, audience `authenticated`).
+
+  parameters:
+    Id:
+      name: id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    OrgId:
+      name: orgId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    ActorId:
+      name: actorId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    InvitationId:
+      name: invitationId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    FileId:
+      name: fileId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    Seq:
+      name: seq
+      in: path
+      required: true
+      schema: { type: integer, format: int64, minimum: 1 }
+    PartNumber:
+      name: partNumber
+      in: path
+      required: true
+      schema: { type: integer, minimum: 1, maximum: 10000 }
+    Limit:
+      name: limit
+      in: query
+      required: false
+      description: Page size (default 25).
+      schema: { type: integer, minimum: 1, maximum: 100, default: 25 }
+    Cursor:
+      name: cursor
+      in: query
+      required: false
+      description: Opaque cursor from the previous page's `nextCursor`.
+      schema: { type: string, maxLength: 512 }
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: Client-chosen key (8-200 chars). Retrying with the same key never repeats the effect.
+      schema: { type: string, minLength: 8, maxLength: 200 }
+    OptionalIdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: false
+      description: Accepted for symmetry; the upload id already makes this call idempotent.
+      schema: { type: string, minLength: 8, maxLength: 200 }
+
+  headers:
+    RequestId:
+      description: Request correlation id.
+      schema: { type: string }
+    RetryAfter:
+      description: Seconds until the rate-limit window resets.
+      schema: { type: integer, minimum: 1 }
+
+  responses:
+    BadRequest:
+      description: Malformed request (bad JSON, unknown field, bad parameter).
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+    Unauthorized:
+      description: Missing, malformed, expired or otherwise invalid token (`unauthenticated`, `invalid_token`).
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+    Forbidden:
+      description: Authenticated but not allowed (`forbidden`, `mfa_required`, `no_membership`, `account_inactive`).
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+    NotFound:
+      description: Does not exist or is not visible to the caller (`not_found`).
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+    Conflict:
+      description: The resource is not in a state that allows this (`conflict` or a more specific code).
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+    PayloadTooLarge:
+      description: Body larger than this route accepts (`payload_too_large`).
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+    UnsupportedMediaType:
+      description: Wrong Content-Type for this route (`unsupported_media_type`).
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+    Unprocessable:
+      description: Well-formed but invalid input (`validation_failed` or a more specific code).
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+    TooManyRequests:
+      description: Rate limited (`rate_limited`).
+      headers:
+        Retry-After: { $ref: "#/components/headers/RetryAfter" }
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+    ServerError:
+      description: Unexpected error (`internal`). Details are logged under the request id, never returned.
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+    NoContent:
+      description: Done.
+
+  schemas:
+    # ------------------------------------------------------------ common
+    Problem:
+      type: object
+      description: RFC 9457 problem details.
+      required: [type, title, status, code]
+      properties:
+        type: { type: string, description: "URI reference; `about:blank` or `https://dalil.app/problems/<code>`" }
+        title: { type: string }
+        status: { type: integer, minimum: 400, maximum: 599 }
+        detail: { type: string, description: "Human-readable, safe to show to the user" }
+        instance: { type: string, description: The request path }
+        code:
+          type: string
+          description: Stable machine-readable error code. Clients switch on this, never on `detail`.
+          examples:
+            - unauthenticated
+            - invalid_token
+            - forbidden
+            - mfa_required
+            - no_membership
+            - account_inactive
+            - not_found
+            - bad_request
+            - validation_failed
+            - conflict
+            - payload_too_large
+            - unsupported_media_type
+            - rate_limited
+            - idempotency_conflict
+            - invitation_invalid
+            - invitation_email_mismatch
+            - email_not_verified
+            - already_member
+            - last_admin
+            - self_action
+            - upload_incomplete
+            - upload_size_mismatch
+            - upload_hash_mismatch
+            - upload_type_not_allowed
+            - upload_consumed
+            - internal
+        requestId: { type: string }
+        errors:
+          type: array
+          description: Field-level problems for `validation_failed`.
+          items:
+            type: object
+            required: [field, message]
+            properties:
+              field: { type: string }
+              message: { type: string }
+
+    Sha256Hex:
+      type: string
+      pattern: "^[0-9a-f]{64}$"
+      description: Lower-case hex SHA-256.
+
+    IdRef:
+      type: object
+      required: [id]
+      properties:
+        id: { type: string, format: uuid }
+
+    Role:
+      type: string
+      enum: [customer_admin, customer_member, platform_admin, platform_reviewer, platform_sourcer]
+
+    Permission:
+      type: string
+      enum:
+        - property.add
+        - submission.create
+        - search.create
+        - document.unlock
+        - review.work
+        - search.work
+        - document.ingest
+        - ledger.view
+        - org.members.manage
+        - org.manage
+        - access_requests.manage
+        - platform.read_all
+        - upload.create
+
+    OrganisationKind:
+      type: string
+      enum: [platform, lender, law_firm, broker, government, developer, individual]
+
+    # ------------------------------------------------------------ public
+    DocumentCheckRequest:
+      type: object
+      required: [sha256]
+      additionalProperties: false
+      properties:
+        sha256: { $ref: "#/components/schemas/Sha256Hex" }
+
+    DocumentCheckResult:
+      type: object
+      description: |
+        Whether any recorded document has exactly these bytes. Says nothing
+        about who holds it, what it is about or what it says.
+      required: [sha256, found]
+      properties:
+        sha256: { $ref: "#/components/schemas/Sha256Hex" }
+        found: { type: boolean }
+        firstRecordedAt: { type: [string, "null"], format: date-time, description: Earliest ledger entry recording these bytes }
+        entrySeq: { type: [integer, "null"], format: int64 }
+        anchoring:
+          oneOf:
+            - $ref: "#/components/schemas/PublicAnchorStatus"
+            - type: "null"
+
+    PublicAnchorStatus:
+      type: object
+      description: |
+        Whether a signed checkpoint covering the entry has been witnessed,
+        with the checkpoint hash and the witness references anyone can look
+        up (a Base transaction, a TSA serial). Entry hashes, Merkle roots and
+        inclusion paths are never public.
+      required: [status, checkpoint]
+      properties:
+        status: { type: string, enum: [pending, anchored] }
+        checkpoint:
+          oneOf:
+            - $ref: "#/components/schemas/PublicCheckpoint"
+            - type: "null"
+
+    PublicCheckpoint:
+      type: object
+      required: [checkpointHash, keyId, issuedAt, witnesses]
+      properties:
+        checkpointHash: { $ref: "#/components/schemas/Sha256Hex" }
+        keyId: { type: string, description: "Signing key, published at /.well-known/ledger-keys.json" }
+        issuedAt: { type: string, format: date-time }
+        witnesses: { type: array, items: { $ref: "#/components/schemas/Witness" } }
+
+    PublicLedgerHead:
+      type: object
+      required: [seq, headHash]
+      properties:
+        seq: { type: integer, format: int64, description: Number of entries in the ledger }
+        headHash: { $ref: "#/components/schemas/Sha256Hex" }
+        lastAnchoredSeq: { type: [integer, "null"], format: int64 }
+        lastAnchoredAt: { type: [string, "null"], format: date-time }
+
+    InvitationPreview:
+      type: object
+      required: [organisationName, role, emailMasked, expiresAt]
+      properties:
+        organisationName: { type: string }
+        role: { $ref: "#/components/schemas/Role" }
+        emailMasked: { type: string, examples: ["r•••@e•••.com"] }
+        expiresAt: { type: string, format: date-time }
+
+    AccessRequestCreate:
+      type: object
+      required: [name, email, organisation, segment]
+      additionalProperties: false
+      properties:
+        name: { type: string, minLength: 1, maxLength: 200 }
+        email: { type: string, format: email, maxLength: 254 }
+        organisation: { type: string, minLength: 1, maxLength: 200 }
+        segment: { $ref: "#/components/schemas/AccessSegment" }
+        message: { type: string, maxLength: 2000 }
+        website:
+          type: string
+          maxLength: 200
+          description: Honeypot. Leave empty; humans never see this field.
+
+    AccessSegment:
+      type: string
+      enum: [law_firm, lender, broker, developer, government, individual, other]
+
+    AccessRequestReceipt:
+      type: object
+      required: [received]
+      properties:
+        received: { type: boolean, const: true }
+
+    # ------------------------------------------------------------ account
+    Me:
+      type: object
+      required: [actor, organisation, role, permissions, isStaff, mfaRequired, aal]
+      properties:
+        actor:
+          type: object
+          required: [id, displayName]
+          properties:
+            id: { type: string, format: uuid }
+            displayName: { type: string }
+            email: { type: [string, "null"] }
+        organisation:
+          type: object
+          required: [id, name, kind]
+          properties:
+            id: { type: string, format: uuid }
+            name: { type: string }
+            kind: { $ref: "#/components/schemas/OrganisationKind" }
+        role: { $ref: "#/components/schemas/Role" }
+        permissions:
+          type: array
+          items: { $ref: "#/components/schemas/Permission" }
+        isStaff: { type: boolean, description: Member of the platform organisation }
+        mfaRequired: { type: boolean, description: This role must sign in with a second factor (aal2) }
+        aal: { type: string, enum: [aal1, aal2], description: Assurance level of the current session }
+
+    DashboardSummary:
+      type: object
+      required: [scope]
+      properties:
+        scope: { type: string, enum: [customer, staff] }
+        customer:
+          oneOf:
+            - $ref: "#/components/schemas/CustomerDashboard"
+            - type: "null"
+        staff:
+          oneOf:
+            - $ref: "#/components/schemas/StaffDashboard"
+            - type: "null"
+
+    CustomerDashboard:
+      type: object
+      required: [properties, documents, documentsWithUpdatesWaiting, submissionsByStatus, openSearchRequests]
+      properties:
+        properties: { type: integer }
+        documents: { type: integer }
+        documentsWithUpdatesWaiting: { type: integer }
+        submissionsByStatus:
+          type: object
+          description: Count per submission status; statuses with no submissions are 0.
+          additionalProperties: { type: integer }
+        openSearchRequests: { type: integer }
+
+    StaffDashboard:
+      type: object
+      required: [reviewQueue, sourcingQueue, ledger]
+      properties:
+        reviewQueue:
+          type: object
+          required: [depth, overdue]
+          properties:
+            depth: { type: integer, description: Submitted or in review }
+            overdue: { type: integer }
+            oldestWaitingSince: { type: [string, "null"], format: date-time }
+        sourcingQueue:
+          type: object
+          required: [depth, overdue]
+          properties:
+            depth: { type: integer, description: Open or being sourced }
+            overdue: { type: integer }
+            oldestDueAt: { type: [string, "null"], format: date-time }
+        ledger:
+          type: object
+          required: [headSeq, unanchoredEntries]
+          properties:
+            headSeq: { type: integer, format: int64 }
+            unanchoredEntries: { type: integer, format: int64 }
+            oldestUnanchoredAt: { type: [string, "null"], format: date-time }
+
+    # ------------------------------------------------------------ organisations
+    Organisation:
+      type: object
+      required: [id, kind, legalName, shortCode, isActive, createdAt, memberCount]
+      properties:
+        id: { type: string, format: uuid }
+        kind: { $ref: "#/components/schemas/OrganisationKind" }
+        legalName: { type: string }
+        shortCode: { type: string }
+        isActive: { type: boolean }
+        createdAt: { type: string, format: date-time }
+        memberCount: { type: integer, description: Active members }
+
+    OrganisationCreate:
+      type: object
+      required: [kind, legalName]
+      additionalProperties: false
+      properties:
+        kind:
+          type: string
+          enum: [lender, law_firm, broker, government, developer, individual]
+        legalName: { type: string, minLength: 1, maxLength: 200 }
+        shortCode:
+          type: string
+          pattern: "^[A-Z0-9_]{2,20}$"
+          description: Optional; derived from the name when omitted.
+
+    OrganisationPage:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/Organisation" } }
+        nextCursor: { type: [string, "null"] }
+
+    Member:
+      type: object
+      required: [actorId, displayName, role, isActive, createdAt, isSelf]
+      properties:
+        actorId: { type: string, format: uuid }
+        displayName: { type: string }
+        email: { type: [string, "null"] }
+        role: { $ref: "#/components/schemas/Role" }
+        isActive: { type: boolean }
+        createdAt: { type: string, format: date-time }
+        isSelf: { type: boolean }
+
+    MemberUpdate:
+      type: object
+      required: [role]
+      additionalProperties: false
+      properties:
+        role: { $ref: "#/components/schemas/Role" }
+
+    MemberPage:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/Member" } }
+        nextCursor: { type: [string, "null"] }
+
+    Invitation:
+      type: object
+      required: [id, organisationId, email, role, status, createdAt, expiresAt]
+      properties:
+        id: { type: string, format: uuid }
+        organisationId: { type: string, format: uuid }
+        email:
+          type: [string, "null"]
+          description: The invited address; removed once the invitation is used or has lapsed for 30 days (data minimisation)
+        role: { $ref: "#/components/schemas/Role" }
+        status: { type: string, enum: [pending, accepted, revoked, expired] }
+        invitedBy: { type: [string, "null"], description: Display name of the inviter }
+        createdAt: { type: string, format: date-time }
+        expiresAt: { type: string, format: date-time }
+        acceptedAt: { type: [string, "null"], format: date-time }
+        revokedAt: { type: [string, "null"], format: date-time }
+
+    InvitationCreate:
+      type: object
+      required: [email, role]
+      additionalProperties: false
+      properties:
+        email: { type: string, format: email, maxLength: 254 }
+        role: { $ref: "#/components/schemas/Role" }
+
+    InvitationCreated:
+      type: object
+      required: [invitation, joinPath]
+      properties:
+        invitation: { $ref: "#/components/schemas/Invitation" }
+        joinPath:
+          type: string
+          pattern: "^/join/[A-Za-z0-9_-]{43}$"
+          description: |
+            `/join/<token>`. Shown exactly once: only a SHA-256 of the token is
+            stored. Prefix it with the web origin to build the link.
+
+    InvitationPage:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/Invitation" } }
+        nextCursor: { type: [string, "null"] }
+
+    InvitationAccept:
+      type: object
+      required: [token, displayName]
+      additionalProperties: false
+      properties:
+        token: { type: string, minLength: 43, maxLength: 43 }
+        displayName: { type: string, minLength: 1, maxLength: 200 }
+
+    # ------------------------------------------------------------ access requests
+    AccessRequest:
+      type: object
+      required: [id, name, email, organisation, segment, status, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        email: { type: string }
+        organisation: { type: string }
+        segment: { $ref: "#/components/schemas/AccessSegment" }
+        message: { type: [string, "null"] }
+        status: { $ref: "#/components/schemas/AccessRequestStatus" }
+        note: { type: [string, "null"] }
+        createdAt: { type: string, format: date-time }
+        triagedAt: { type: [string, "null"], format: date-time }
+        triagedBy: { type: [string, "null"], description: Display name }
+
+    AccessRequestStatus:
+      type: string
+      enum: [new, contacted, invited, declined, spam]
+
+    AccessRequestTriage:
+      type: object
+      required: [status]
+      additionalProperties: false
+      properties:
+        status:
+          type: string
+          enum: [contacted, invited, declined, spam]
+        note: { type: string, maxLength: 2000 }
+
+    AccessRequestPage:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/AccessRequest" } }
+        nextCursor: { type: [string, "null"] }
+
+    # ------------------------------------------------------------ reference
+    Locality:
+      type: object
+      required: [id, level, label]
+      properties:
+        id: { type: string, format: uuid }
+        level: { type: string, enum: [ward, mouza] }
+        label: { type: string, description: "Readable path, e.g. 'Ward 9, Kolkata Municipal Corporation, Kolkata'" }
+
+    LocalityPage:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/Locality" } }
+        nextCursor: { type: [string, "null"] }
+
+    IdentifierScheme:
+      type: object
+      required: [code, label, subjectKind, scopeLevel]
+      properties:
+        code: { type: string, examples: [wb_lr_dag, kmc_assessee_no] }
+        label: { type: string }
+        subjectKind: { type: string, enum: [land_parcel, property_unit] }
+        scopeLevel: { type: string }
+
+    IdentifierSchemePage:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/IdentifierScheme" } }
+        nextCursor: { type: [string, "null"] }
+
+    SourceSystem:
+      type: object
+      required: [code, label, recordKind, catalogEligible]
+      properties:
+        code: { type: string }
+        label: { type: string }
+        recordKind: { type: string }
+        catalogEligible: { type: boolean }
+
+    SourceSystemPage:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/SourceSystem" } }
+        nextCursor: { type: [string, "null"] }
+
+    # ------------------------------------------------------------ properties
+    PropertyKind:
+      type: string
+      enum: [flat, plot, independent_house, building, commercial_unit]
+
+    Identifier:
+      type: object
+      required: [scheme, schemeLabel, value, scope, validFrom, onLand]
+      properties:
+        scheme: { type: string, examples: [wb_lr_dag] }
+        schemeLabel: { type: string }
+        value: { type: string }
+        scope: { type: string, description: Admin area the value is unique within }
+        validFrom: { type: string, format: date }
+        validTo: { type: [string, "null"], format: date }
+        onLand: { type: boolean, description: Names the land parcel under the unit }
+
+    PropertySummary:
+      type: object
+      required: [id, kind, label, provenance, createdAt, identifiers, documentCount]
+      properties:
+        id: { type: string, format: uuid }
+        kind: { $ref: "#/components/schemas/PropertyKind" }
+        label: { type: string }
+        address: { type: [string, "null"] }
+        localityId: { type: [string, "null"], format: uuid }
+        locality: { type: [string, "null"], description: Name of the ward or mouza }
+        provenance: { type: string, enum: [customer_stub, platform_curated] }
+        createdAt: { type: string, format: date-time }
+        identifiers: { type: array, items: { $ref: "#/components/schemas/Identifier" } }
+        documentCount: { type: integer, description: Documents about it the caller can see }
+
+    Property:
+      allOf:
+        - $ref: "#/components/schemas/PropertySummary"
+        - type: object
+          properties:
+            localityPath: { type: [string, "null"], description: "Full readable path of the locality" }
+
+    PropertyCreate:
+      type: object
+      required: [kind, label, localityId]
+      additionalProperties: false
+      properties:
+        kind: { type: string, enum: [flat, plot, independent_house] }
+        label: { type: string, minLength: 1, maxLength: 200 }
+        address: { type: string, maxLength: 500 }
+        localityId: { type: string, format: uuid, description: A ward or mouza }
+        identifierScheme: { type: string, examples: [kmc_assessee_no, wb_lr_dag] }
+        identifierValue: { type: string, maxLength: 100, description: Bengali digits accepted }
+
+    PropertyCreated:
+      type: object
+      required: [id, existed]
+      properties:
+        id: { type: string, format: uuid }
+        existed: { type: boolean, description: An existing property with this identifier was linked instead }
+
+    PropertyPage:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/PropertySummary" } }
+        nextCursor: { type: [string, "null"] }
+
+    SourcedDocumentCreate:
+      type: object
+      required: [uploadId, sourceSystem, title, retrievalMethod, recordAsOf]
+      additionalProperties: false
+      properties:
+        uploadId: { type: string, format: uuid, description: A completed upload owned by the caller }
+        sourceSystem: { type: string }
+        title: { type: string, minLength: 1, maxLength: 200 }
+        retrievalMethod: { type: string, enum: [certified_copy, rti, public_portal_by_customer, api] }
+        sourceRecordRef: { type: string, maxLength: 200 }
+        recordAsOf: { type: string, format: date }
+        searchRequestId: { type: string, format: uuid }
+
+    # ------------------------------------------------------------ documents
+    Document:
+      type: object
+      required: [id, title, sourceSystem, sourceLabel, custodian, retrievalMethod, recordAsOf, retrievedAt,
+                 contentSha256, sizeBytes, mediaType, visibility, owned, unlocked, latestAsOf, updatesWaiting]
+      properties:
+        id: { type: string, format: uuid }
+        title: { type: string }
+        sourceSystem: { type: string }
+        sourceLabel: { type: string }
+        custodian: { type: string }
+        retrievalMethod: { type: string, enum: [customer_upload, certified_copy, rti, public_portal_by_customer, api] }
+        sourceRecordRef: { type: [string, "null"] }
+        recordAsOf: { type: string, format: date, description: The date the source showed this record }
+        retrievedAt: { type: string, format: date-time }
+        contentSha256: { $ref: "#/components/schemas/Sha256Hex" }
+        sizeBytes: { type: integer, format: int64 }
+        mediaType: { type: string, enum: [application/pdf, image/jpeg, image/png, image/tiff] }
+        visibility: { type: string, enum: [private, catalog] }
+        propertyId: { type: [string, "null"], format: uuid }
+        propertyLabel: { type: [string, "null"] }
+        landParcelId: { type: [string, "null"], format: uuid }
+        withdrawnAt: { type: [string, "null"], format: date-time }
+        owned: { type: boolean, description: Held by the caller's organisation }
+        unlocked: { type: boolean }
+        unlockedAt: { type: [string, "null"], format: date-time }
+        latestAsOf: { type: string, format: date, description: Newest record date in this document's series }
+        updatesWaiting: { type: integer, description: Newer copies of the same record the caller has not unlocked }
+
+    DocumentPage:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/Document" } }
+        nextCursor: { type: [string, "null"] }
+
+    DocumentDetail:
+      type: object
+      required: [document, integrity, canOpen]
+      properties:
+        document: { $ref: "#/components/schemas/Document" }
+        canOpen: { type: boolean, description: The caller may download the content }
+        integrity: { $ref: "#/components/schemas/DocumentIntegrity" }
+
+    DocumentIntegrity:
+      type: object
+      description: |
+        How to check this document without trusting us: the file's SHA-256 is
+        in a ledger entry, the entry is in a Merkle tree whose root is in a
+        checkpoint, and the checkpoint is stamped by external witnesses.
+      required: [contentSha256, anchoring]
+      properties:
+        contentSha256: { $ref: "#/components/schemas/Sha256Hex" }
+        ledgerEntry:
+          oneOf:
+            - $ref: "#/components/schemas/LedgerEntry"
+            - type: "null"
+        inclusion:
+          oneOf:
+            - $ref: "#/components/schemas/InclusionProof"
+            - type: "null"
+        anchoring: { $ref: "#/components/schemas/AnchorStatus" }
+
+    InclusionProof:
+      type: object
+      required: [leafIndex, treeSize, auditPath, merkleRoot, algorithm]
+      properties:
+        leafIndex: { type: integer }
+        treeSize: { type: integer }
+        auditPath: { type: array, items: { $ref: "#/components/schemas/Sha256Hex" } }
+        merkleRoot: { $ref: "#/components/schemas/Sha256Hex" }
+        algorithm: { type: string, examples: ["RFC 6962 Merkle tree hash over entry_hash values"] }
+
+    AnchorStatus:
+      type: object
+      required: [status]
+      properties:
+        status:
+          type: string
+          enum: [pending, anchored]
+          description: "`anchored` once a confirmed checkpoint covers the entry"
+        checkpoint:
+          oneOf:
+            - $ref: "#/components/schemas/Checkpoint"
+            - type: "null"
+
+    Checkpoint:
+      type: object
+      description: |
+        A batch of ledger entries committed as one RFC 6962 Merkle root in an
+        RFC 8785 canonical body, hashed and signed (ES256), and stamped by
+        witnesses (ADR 0011, ADR 0012). Checkpoints chain by
+        `prevCheckpointHash`.
+      required: [id, logId, fromSeq, toSeq, entryCount, merkleRoot, headHash, checkpointHash, prevCheckpointHash,
+                 keyId, signature, issuedAt, witnesses]
+      properties:
+        id: { type: string, format: uuid }
+        logId: { type: string, examples: [wb-records/prod] }
+        fromSeq: { type: integer, format: int64 }
+        toSeq: { type: integer, format: int64 }
+        entryCount: { type: integer }
+        merkleRoot: { $ref: "#/components/schemas/Sha256Hex" }
+        headHash: { $ref: "#/components/schemas/Sha256Hex" }
+        checkpointHash: { $ref: "#/components/schemas/Sha256Hex" }
+        prevCheckpointHash: { $ref: "#/components/schemas/Sha256Hex" }
+        keyId: { type: string }
+        signature: { type: string, contentEncoding: base64, description: ASN.1 DER ECDSA P-256 signature over checkpointHash }
+        issuedAt: { type: string, format: date-time }
+        witnesses: { type: array, items: { $ref: "#/components/schemas/Witness" } }
+
+    Witness:
+      type: object
+      required: [method, status, simulated, details]
+      properties:
+        method: { type: string, enum: [rfc3161, evm, fabric, simulated] }
+        status: { type: string, enum: [pending, submitting, submitted, confirmed, failed] }
+        externalRef: { type: [string, "null"], description: "Transaction hash, TSA serial, ..." }
+        confirmedAt: { type: [string, "null"], format: date-time }
+        simulated: { type: boolean, description: A development stand-in that proves nothing }
+        details:
+          type: object
+          description: |
+            Public, method-specific evidence: for `evm` chain_id, contract,
+            tx_hash, block_number, log_index, submitter, anchored_at; for
+            `rfc3161` tsa, gen_time, serial, policy.
+          additionalProperties: true
+
+    CheckpointPage:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/Checkpoint" } }
+        nextCursor: { type: [string, "null"] }
+
+    Quote:
+      type: object
+      required: [allowed, priceMinor, priceUnit]
+      properties:
+        allowed: { type: boolean }
+        denyReason: { type: [string, "null"] }
+        priceMinor: { type: integer, format: int64 }
+        priceUnit: { type: string, examples: [inr_paise, credit] }
+        description: { type: [string, "null"] }
+
+    Entitlement:
+      type: object
+      required: [documentId, alreadyHeld, owned]
+      properties:
+        id: { type: [string, "null"], format: uuid }
+        documentId: { type: string, format: uuid }
+        policy: { type: [string, "null"], examples: [free] }
+        priceMinor: { type: integer, format: int64 }
+        priceUnit: { type: [string, "null"] }
+        recordAsOf: { type: string, format: date }
+        createdAt: { type: [string, "null"], format: date-time }
+        alreadyHeld: { type: boolean }
+        owned: { type: boolean }
+
+    AccessLogEntry:
+      type: object
+      required: [at, action, organisation, purpose]
+      properties:
+        at: { type: string, format: date-time }
+        action: { type: string, enum: [view, download] }
+        organisation: { type: string }
+        purpose: { type: string }
+
+    AccessLogPage:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/AccessLogEntry" } }
+        nextCursor: { type: [string, "null"] }
+
+    # ------------------------------------------------------------ uploads
+    UploadCreate:
+      type: object
+      required: [filename, size]
+      additionalProperties: false
+      properties:
+        filename: { type: string, minLength: 1, maxLength: 255 }
+        size: { type: integer, format: int64, minimum: 1, maximum: 26214400, description: Exact size in bytes (max 25 MiB) }
+        sha256:
+          $ref: "#/components/schemas/Sha256Hex"
+        contentType:
+          type: string
+          maxLength: 100
+          description: A hint only; the type is decided from the bytes.
+
+    Upload:
+      type: object
+      required: [id, filename, size, partSize, partCount, status, receivedParts, receivedBytes, createdAt, expiresAt]
+      properties:
+        id: { type: string, format: uuid }
+        filename: { type: string }
+        size: { type: integer, format: int64 }
+        partSize: { type: integer, description: Every part except the last is exactly this many bytes (4 MiB) }
+        partCount: { type: integer }
+        status: { type: string, enum: [pending, completed, consumed] }
+        receivedParts: { type: array, items: { type: integer } }
+        receivedBytes: { type: integer, format: int64 }
+        createdAt: { type: string, format: date-time }
+        expiresAt: { type: string, format: date-time, description: Unfinished or unused uploads are removed after this }
+        result:
+          oneOf:
+            - $ref: "#/components/schemas/UploadResult"
+            - type: "null"
+
+    UploadResult:
+      type: object
+      required: [sha256, sizeBytes, mediaType]
+      properties:
+        sha256: { $ref: "#/components/schemas/Sha256Hex" }
+        sizeBytes: { type: integer, format: int64 }
+        mediaType: { type: string, enum: [application/pdf, image/jpeg, image/png, image/tiff] }
+
+    UploadPart:
+      type: object
+      required: [partNumber, size, sha256]
+      properties:
+        partNumber: { type: integer }
+        size: { type: integer }
+        sha256: { $ref: "#/components/schemas/Sha256Hex" }
+
+    # ------------------------------------------------------------ submissions
+    SubmissionStatus:
+      type: string
+      enum: [draft, submitted, in_review, needs_info, accepted, rejected, withdrawn]
+
+    SubmissionFile:
+      type: object
+      required: [id, filename, mediaType, sizeBytes, sha256, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        filename: { type: string }
+        mediaType: { type: string }
+        sizeBytes: { type: integer, format: int64 }
+        sha256: { $ref: "#/components/schemas/Sha256Hex" }
+        documentId: { type: [string, "null"], format: uuid, description: Set once the submission is accepted }
+        createdAt: { type: string, format: date-time }
+
+    SubmissionSummary:
+      type: object
+      required: [id, organisationId, organisation, propertyId, propertyLabel, status, createdAt, fileCount, overdue]
+      properties:
+        id: { type: string, format: uuid }
+        organisationId: { type: string, format: uuid }
+        organisation: { type: string }
+        propertyId: { type: string, format: uuid }
+        propertyLabel: { type: string }
+        status: { $ref: "#/components/schemas/SubmissionStatus" }
+        customerNote: { type: [string, "null"] }
+        submittedAt: { type: [string, "null"], format: date-time }
+        dueAt: { type: [string, "null"], format: date-time }
+        reviewerId: { type: [string, "null"], format: uuid }
+        decidedAt: { type: [string, "null"], format: date-time }
+        decisionReason: { type: [string, "null"] }
+        createdAt: { type: string, format: date-time }
+        fileCount: { type: integer }
+        overdue: { type: boolean }
+
+    Submission:
+      allOf:
+        - $ref: "#/components/schemas/SubmissionSummary"
+        - type: object
+          required: [files]
+          properties:
+            files: { type: array, items: { $ref: "#/components/schemas/SubmissionFile" } }
+
+    SubmissionPage:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/SubmissionSummary" } }
+        nextCursor: { type: [string, "null"] }
+
+    ReviewItem:
+      $ref: "#/components/schemas/SubmissionSummary"
+
+    ReviewItemPage:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/ReviewItem" } }
+        nextCursor: { type: [string, "null"] }
+
+    SubmissionCreate:
+      type: object
+      required: [propertyId]
+      additionalProperties: false
+      properties:
+        propertyId: { type: string, format: uuid }
+        note: { type: string, maxLength: 2000 }
+
+    SubmissionSubmit:
+      type: object
+      additionalProperties: false
+      properties:
+        note: { type: string, maxLength: 2000 }
+
+    SubmissionFileAttach:
+      type: object
+      required: [uploadId]
+      additionalProperties: false
+      properties:
+        uploadId: { type: string, format: uuid, description: A completed upload owned by the caller }
+
+    ReviewDecision:
+      type: object
+      required: [outcome]
+      additionalProperties: false
+      properties:
+        outcome: { type: string, enum: [accept, reject, needs_info] }
+        reason: { type: string, maxLength: 2000, description: Required for reject and needs_info }
+        files:
+          type: array
+          description: Required for accept, one entry per file
+          items:
+            type: object
+            required: [fileId, title, recordAsOf]
+            additionalProperties: false
+            properties:
+              fileId: { type: string, format: uuid }
+              title: { type: string, minLength: 1, maxLength: 200 }
+              sourceRecordRef: { type: string, maxLength: 200 }
+              recordAsOf: { type: string, format: date }
+
+    # ------------------------------------------------------------ search requests
+    SearchRequest:
+      type: object
+      required: [id, organisationId, organisation, priority, status, dueAt, createdAt, documentCount, overdue]
+      properties:
+        id: { type: string, format: uuid }
+        organisationId: { type: string, format: uuid }
+        organisation: { type: string }
+        propertyId: { type: [string, "null"], format: uuid }
+        propertyLabel: { type: [string, "null"] }
+        addressText: { type: [string, "null"] }
+        landDetails: { type: [string, "null"] }
+        priority: { type: string, enum: [standard, express] }
+        status: { type: string, enum: [open, sourcing, fulfilled, not_found, cancelled] }
+        route: { type: [string, "null"], enum: [rti, certified_copy, customer_obtained, public_portal_by_customer, null] }
+        dueAt: { type: string, format: date-time }
+        outcomeNote: { type: [string, "null"] }
+        closedAt: { type: [string, "null"], format: date-time }
+        createdAt: { type: string, format: date-time }
+        documentCount: { type: integer }
+        overdue: { type: boolean }
+
+    SearchRequestPage:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/SearchRequest" } }
+        nextCursor: { type: [string, "null"] }
+
+    SearchRequestCreate:
+      type: object
+      additionalProperties: false
+      description: Give a property, or describe the address or land details.
+      properties:
+        propertyId: { type: string, format: uuid }
+        addressText: { type: string, maxLength: 1000 }
+        landDetails: { type: string, maxLength: 2000 }
+        priority: { type: string, enum: [standard, express], default: standard }
+
+    SourcingStart:
+      type: object
+      required: [propertyId, route]
+      additionalProperties: false
+      properties:
+        propertyId: { type: string, format: uuid }
+        route: { type: string, enum: [rti, certified_copy, customer_obtained, public_portal_by_customer] }
+
+    SourcingClose:
+      type: object
+      required: [outcome]
+      additionalProperties: false
+      properties:
+        outcome: { type: string, enum: [fulfilled, not_found] }
+        note: { type: string, maxLength: 2000, description: Required for not_found (where and as of when) }
+        sourcingCostPaise: { type: integer, format: int64, minimum: 0 }
+
+    # ------------------------------------------------------------ ledger
+    LedgerEntry:
+      type: object
+      required: [seq, recordedAt, entityType, entityId, event, payloadSha256, prevHash, entryHash]
+      properties:
+        seq: { type: integer, format: int64 }
+        recordedAt: { type: string, format: date-time }
+        entityType: { type: string }
+        entityId: { type: string, format: uuid }
+        event: { type: string }
+        payloadSha256: { $ref: "#/components/schemas/Sha256Hex" }
+        prevHash: { $ref: "#/components/schemas/Sha256Hex" }
+        entryHash: { $ref: "#/components/schemas/Sha256Hex" }
+
+    LedgerEntryPage:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/LedgerEntry" } }
+        nextCursor: { type: [string, "null"] }
+
+    LedgerHead:
+      type: object
+      required: [lastSeq, lastHash, anchoredTo]
+      properties:
+        lastSeq: { type: integer, format: int64 }
+        lastHash: { $ref: "#/components/schemas/Sha256Hex" }
+        anchoredTo: { type: integer, format: int64, description: Highest seq covered by a confirmed checkpoint }
+        oldestUnanchoredAt: { type: [string, "null"], format: date-time }
+
+    LedgerVerifyResult:
+      type: object
+      required: [intact, go, sql, snapshots, checkpoints]
+      properties:
+        intact: { type: boolean, description: Every check below passed }
+        go: { $ref: "#/components/schemas/VerifyRun" }
+        sql: { $ref: "#/components/schemas/VerifyRun" }
+        snapshots:
+          type: object
+          description: Every stored document row re-hashed against the payload its ledger entry recorded
+          required: [checked, mismatched]
+          properties:
+            checked: { type: integer, format: int64 }
+            mismatched: { type: array, items: { type: string, format: uuid } }
+        checkpoints:
+          type: object
+          description: Every signed checkpoint checked again (hash, signature, contiguity, Merkle root)
+          required: [checked, firstBadFromSeq]
+          properties:
+            checked: { type: integer, format: int64 }
+            firstBadFromSeq: { type: [integer, "null"], format: int64 }
+            reason: { type: string }
+
+    VerifyRun:
+      type: object
+      required: [checked]
+      properties:
+        checked: { type: integer, format: int64 }
+        firstBadSeq: { type: [integer, "null"], format: int64 }
+        reason: { type: [string, "null"] }
+
+    LedgerEntryProof:
+      type: object
+      required: [entry, inclusion, checkpoint, bundle]
+      properties:
+        entry: { $ref: "#/components/schemas/LedgerEntry" }
+        inclusion: { $ref: "#/components/schemas/InclusionProof" }
+        checkpoint: { $ref: "#/components/schemas/Checkpoint" }
+        bundle: { $ref: "#/components/schemas/ProofBundle" }
+
+    ProofBundle:
+      type: object
+      description: |
+        The portable proof of anchoring spec s5, verifiable offline by anyone
+        with `ledgerctl verify-proof` (seven steps: file hash, payload hash,
+        entry hash, RFC 6962 inclusion, checkpoint hash and signature against
+        /.well-known/ledger-keys.json, RFC 3161 token, Base anchor). Its
+        fields are snake_case because it is an interchange format, not an API
+        resource. It shows the subject existed unchanged by the witnesses'
+        time; current status (withdrawal, supersession) comes from the API.
+      required: [v, entry, inclusion, checkpoint, witnesses, notice]
+      properties:
+        v: { type: integer, const: 1 }
+        subject:
+          type: object
+          required: [kind, id, file_sha256]
+          properties:
+            kind: { type: string, examples: [source_snapshot, report] }
+            id: { type: string, format: uuid }
+            version: { type: integer }
+            file_sha256: { $ref: "#/components/schemas/Sha256Hex" }
+        payload:
+          type: object
+          description: The RFC 8785 canonical, non-personal business row the entry hashed (includes contentSha256)
+          additionalProperties: true
+        entry:
+          type: object
+          required: [seq, recorded_at, entity_type, entity_id, event, payload_sha256, prev_hash, entry_hash]
+          properties:
+            seq: { type: integer, format: int64 }
+            recorded_at: { type: string, format: date-time }
+            entity_type: { type: string }
+            entity_id: { type: string, format: uuid }
+            event: { type: string }
+            payload_sha256: { $ref: "#/components/schemas/Sha256Hex" }
+            prev_hash: { $ref: "#/components/schemas/Sha256Hex" }
+            entry_hash: { $ref: "#/components/schemas/Sha256Hex" }
+        inclusion:
+          type: object
+          required: [leaf_index, tree_size, audit_path]
+          properties:
+            leaf_index: { type: integer }
+            tree_size: { type: integer }
+            audit_path: { type: array, items: { $ref: "#/components/schemas/Sha256Hex" } }
+        checkpoint:
+          type: object
+          required: [body, hash, sig]
+          properties:
+            body:
+              type: object
+              description: "The signed body, byte-exact RFC 8785: {v, log_id, from_seq, to_seq, head_hash, merkle_root, entry_count, prev_checkpoint_hash, issued_at}"
+              additionalProperties: true
+            hash: { $ref: "#/components/schemas/Sha256Hex" }
+            sig:
+              type: object
+              required: [alg, key_id, value]
+              properties:
+                alg: { type: string, const: ES256 }
+                key_id: { type: string }
+                value: { type: string, contentEncoding: base64 }
+        witnesses:
+          type: array
+          items:
+            type: object
+            required: [type]
+            properties:
+              type: { type: string, enum: [rfc3161, evm, fabric, simulated] }
+              tsa: { type: string }
+              gen_time: { type: string, format: date-time }
+              token_der_b64: { type: string, contentEncoding: base64, description: DER TimeStampResp }
+              chain_id: { type: integer, format: int64 }
+              contract: { type: string }
+              tx_hash: { type: string }
+              block_number: { type: integer, format: int64 }
+              log_index: { type: integer }
+              submitter: { type: string }
+              ref: { type: string }
+        notice: { type: string }
+
+paths:
+  # ================================================================ public
+  /public/check:
+    post:
+      tags: [public]
+      operationId: checkDocument
+      summary: Does a ledger entry record a file with this SHA-256?
+      description: |
+        The browser hashes the file locally; the file is never uploaded. The
+        answer carries no personal data, title or property.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/DocumentCheckRequest" }
+      responses:
+        "200":
+          description: Result
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DocumentCheckResult" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        "500": { $ref: "#/components/responses/ServerError" }
+
+  /public/ledger/head:
+    get:
+      tags: [public]
+      operationId: getPublicLedgerHead
+      summary: The current end of the ledger and when it was last anchored
+      security: []
+      responses:
+        "200":
+          description: Head
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PublicLedgerHead" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        "500": { $ref: "#/components/responses/ServerError" }
+
+  /public/invitations/lookup:
+    get:
+      tags: [public]
+      operationId: lookupInvitation
+      summary: What an invitation link is for (organisation, role, masked email)
+      security: []
+      parameters:
+        - name: token
+          in: query
+          required: true
+          schema: { type: string, minLength: 43, maxLength: 43 }
+      responses:
+        "200":
+          description: Pending invitation
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/InvitationPreview" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        "500": { $ref: "#/components/responses/ServerError" }
+
+  /public/access-requests:
+    post:
+      tags: [public]
+      operationId: createAccessRequest
+      summary: Ask for access from the public site
+      description: Always answers 202 for a well-formed request (also when the honeypot was filled), so bots learn nothing.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AccessRequestCreate" }
+      responses:
+        "202":
+          description: Received
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AccessRequestReceipt" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        "500": { $ref: "#/components/responses/ServerError" }
+
+  # ================================================================ account
+  /me:
+    get:
+      tags: [account]
+      operationId: getMe
+      summary: The caller, their organisation, role and permissions
+      description: |
+        Answers 403 `no_membership` for a valid token without an actor (the
+        web app then shows "ask for an invitation"), 403 `account_inactive`
+        for a deactivated member or organisation, and 403 `mfa_required` when
+        the role needs aal2 and the session is aal1.
+      responses:
+        "200":
+          description: Me
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Me" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "500": { $ref: "#/components/responses/ServerError" }
+
+  /dashboard/summary:
+    get:
+      tags: [account]
+      operationId: getDashboardSummary
+      summary: Counts for the home screen (customer or staff view)
+      responses:
+        "200":
+          description: Summary
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DashboardSummary" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "500": { $ref: "#/components/responses/ServerError" }
+
+  /invitations/accept:
+    post:
+      tags: [organisations]
+      operationId: acceptInvitation
+      summary: Join the organisation an invitation is for
+      description: |
+        Needs a valid token whose `email` equals the invited email and has
+        been confirmed with the identity provider (`email_verified`).
+        Creates the member in one transaction; the invitation is
+        single-use. A caller who is already a member answers 409
+        `already_member`. Rate limited.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/InvitationAccept" }
+      responses:
+        "201":
+          description: Joined
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Me" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        "500": { $ref: "#/components/responses/ServerError" }
+
+  # ================================================================ organisations
+  /organisations:
+    get:
+      tags: [organisations]
+      operationId: listOrganisations
+      summary: Platform admins only. All organisations, newest first.
+      parameters:
+        - { $ref: "#/components/parameters/Limit" }
+        - { $ref: "#/components/parameters/Cursor" }
+        - name: q
+          in: query
+          description: Case-insensitive match on legal name or short code
+          schema: { type: string, maxLength: 100 }
+      responses:
+        "200":
+          description: Page
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OrganisationPage" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "500": { $ref: "#/components/responses/ServerError" }
+    post:
+      tags: [organisations]
+      operationId: createOrganisation
+      summary: Platform admins only. Create a customer organisation; then invite its first admin.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/OrganisationCreate" }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Organisation" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+        "500": { $ref: "#/components/responses/ServerError" }
+
+  /organisations/{orgId}:
+    get:
+      tags: [organisations]
+      operationId: getOrganisation
+      summary: An organisation (platform admins any; members their own)
+      parameters: [{ $ref: "#/components/parameters/OrgId" }]
+      responses:
+        "200":
+          description: Organisation
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Organisation" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "500": { $ref: "#/components/responses/ServerError" }
+
+  /organisations/{orgId}/deactivate:
+    post:
+      tags: [organisations]
+      operationId: deactivateOrganisation
+      summary: Platform admins only. Every member loses access immediately. Not the platform organisation.
+      parameters: [{ $ref: "#/components/parameters/OrgId" }]
+      responses:
+        "200":
+          description: Deactivated
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Organisation" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "500": { $ref: "#/components/responses/ServerError" }
+
+  /organisations/{orgId}/reactivate:
+    post:
+      tags: [organisations]
+      operationId: reactivateOrganisation
+      summary: Platform admins only. Undo a deactivation (members stay as they were).
+      parameters: [{ $ref: "#/components/parameters/OrgId" }]
+      responses:
+        "200":
+          description: Reactivated
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Organisation" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "500": { $ref: "#/components/responses/ServerError" }
+
+  /organisations/{orgId}/members:
+    get:
+      tags: [organisations]
+      operationId: listMembers
+      summary: Members (platform admins any organisation; organisation admins their own)
+      parameters:
+        - { $ref: "#/components/parameters/OrgId" }
+        - { $ref: "#/components/parameters/Limit" }
+        - { $ref: "#/components/parameters/Cursor" }
+      responses:
+        "200":
+          description: Page
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MemberPage" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "500": { $ref: "#/components/responses/ServerError" }
+
+  /organisations/{orgId}/members/{actorId}:
+    patch:
+      tags: [organisations]
+      operationId: updateMember
+      summary: Change a member's role
+      description: |
+        Customer roles only in customer organisations, platform roles only in
+        the platform organisation. You cannot change your own role
+        (`self_action`) or demote the last active admin (`last_admin`).
+      parameters:
+        - { $ref: "#/components/parameters/OrgId" }
+        - { $ref: "#/components/parameters/ActorId" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/MemberUpdate" }
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Member" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+        "500": { $ref: "#/components/responses/ServerError" }
+
+  /organisations/{orgId}/members/{actorId}/deactivate:
+    post:
+      tags: [organisations]
+      operationId: deactivateMember
+      summary: Remove a member's access (immediate; their sign-in no longer resolves)
+      description: Not yourself (`self_action`), not the last active admin (`last_admin`).
+      parameters:
+        - { $ref: "#/components/parameters/OrgId" }
+        - { $ref: "#/components/parameters/ActorId" }
+      responses:
+        "200":
+          description: Deactivated
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Member" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "500": { $ref: "#/components/responses/ServerError" }
+
+  /organisations/{orgId}/invitations:
+    get:
+      tags: [organisations]
+      operationId: listInvitations
+      summary: Invitations, newest first
+      parameters:
+        - { $ref: "#/components/parameters/OrgId" }
+        - { $ref: "#/components/parameters/Limit" }
+        - { $ref: "#/components/parameters/Cursor" }
+        - name: status
+          in: query
+          schema: { type: string, enum: [pending, accepted, revoked, expired] }
+      responses:
+        "200":
+          description: Page
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/InvitationPage" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "500": { $ref: "#/components/responses/ServerError" }
+    post:
+      tags: [organisations]
+      operationId: createInvitation
+      summary: Invite someone by email (valid 7 days, single use)
+      description: |
+        The join link is returned once, in this response. A second pending
+        invitation for the same email in the same organisation answers 409.
+      parameters: [{ $ref: "#/components/parameters/OrgId" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/InvitationCreate" }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/InvitationCreated" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+        "500": { $ref: "#/components/responses/ServerError" }
+
+  /organisations/{orgId}/invitations/{invitationId}/revoke:
+    post:
+      tags: [organisations]
+      operationId: revokeInvitation
+      summary: Revoke a pending invitation
+      parameters:
+        - { $ref: "#/components/parameters/OrgId" }
+        - { $ref: "#/components/parameters/InvitationId" }
+      responses:
+        "200":
+          description: Revoked
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Invitation" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "500": { $ref: "#/components/responses/ServerError" }
+
+  # ================================================================ access requests
+  /access-requests:
+    get:
+      tags: [access-requests]
+      operationId: listAccessRequests
+      summary: Platform admins only. Newest first.
+      parameters:
+        - { $ref: "#/components/parameters/Limit" }
+        - { $ref: "#/components/parameters/Cursor" }
+        - name: status
+          in: query
+          schema: { $ref: "#/components/schemas/AccessRequestStatus" }
+      responses:
+        "200":
+          description: Page
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AccessRequestPage" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "500": { $ref: "#/components/responses/ServerError" }
+
+  /access-requests/{id}:
+    get:
+      tags: [access-requests]
+      operationId: getAccessRequest
+      summary: Platform admins only
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      responses:
+        "200":
+          description: Request
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AccessRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "500": { $ref: "#/components/responses/ServerError" }
+
+  /access-requests/{id}/triage:
+    post:
+      tags: [access-requests]
+      operationId: triageAccessRequest
+      summary: Platform admins only. Record what was done with a request.
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AccessRequestTriage" }
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AccessRequest" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+        "500": { $ref: "#/components/responses/ServerError" }
+
+  # ================================================================ reference
+  /localities:
+    get:
+      tags: [reference]
+      operationId: listLocalities
+      summary: Wards and mouzas a property can be in
+      parameters:
+        - { $ref: "#/components/parameters/Limit" }
+        - { $ref: "#/components/parameters/Cursor" }
+        - name: q
+          in: query
+          description: Case-insensitive match on the readable path
+          schema: { type: string, maxLength: 100 }
+      responses:
+        "200":
+          description: Page
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LocalityPage" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "500": { $ref: "#/components/responses/ServerError" }
+
+  /identifier-schemes:
+    get:
+      tags: [reference]
+      operationId: listIdentifierSchemes
+      summary: Identifier types (dag no, premises no, ...)
+      parameters:
+        - { $ref: "#/components/parameters/Limit" }
+        - { $ref: "#/components/parameters/Cursor" }
+      responses:
+        "200":
+          description: Page
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/IdentifierSchemePage" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "500": { $ref: "#/components/responses/ServerError" }
+
+  /source-systems:
+    get:
+      tags: [reference]
+      operationId: listSourceSystems
+      summary: Sources staff can record documents from (not customer uploads)
+      parameters:
+        - { $ref: "#/components/parameters/Limit" }
+        - { $ref: "#/components/parameters/Cursor" }
+      responses:
+        "200":
+          description: Page
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SourceSystemPage" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "500": { $ref: "#/components/responses/ServerError" }
+
+  # ================================================================ properties
+  /properties:
+    get:
+      tags: [properties]
+      operationId: listProperties
+      summary: "The organisation's properties, newest first (staff: every property)"
+      parameters:
+        - { $ref: "#/components/parameters/Limit" }
+        - { $ref: "#/components/parameters/Cursor" }
+        - name: q
+          in: query
+          description: Case-insensitive match on name, address or identifier value
+          schema: { type: string, maxLength: 100 }
+      responses:
+        "200":
+          description: Page
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PropertyPage" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "500": { $ref: "#/components/responses/ServerError" }
+    post:
+      tags: [properties]
+      operationId: createProperty
+      summary: Add a property. If the identifier already exists, the existing property is linked (200) instead of a duplicate (201).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PropertyCreate" }
+      responses:
+        "201":
+          description: Created
+          headers:
+            Location: { schema: { type: string } }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PropertyCreated" }
+        "200":
+          description: Existing property linked
+          headers:
+            Location: { schema: { type: string } }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PropertyCreated" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+        "500": { $ref: "#/components/responses/ServerError" }
+
+  /properties/{id}:
+    get:
+      tags: [properties]
+      operationId: getProperty
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      responses:
+        "200":
+          description: Property
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Property" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "500": { $ref: "#/components/responses/ServerError" }
+
+  /properties/{id}/documents:
+    get:
+      tags: [properties, documents]
+      operationId: listPropertyDocuments
+      summary: Documents about one property, including records about the land under it; newest record first
+      parameters:
+        - { $ref: "#/components/parameters/Id" }
+        - { $ref: "#/components/parameters/Limit" }
+        - { $ref: "#/components/parameters/Cursor" }
+      responses:
+        "200":
+          description: Page
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DocumentPage" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "500": { $ref: "#/components/responses/ServerError" }
+
+  /properties/{id}/sourced-documents:
+    post:
+      tags: [properties, documents]
+      operationId: createSourcedDocument
+      summary: Staff only. Record a document the platform obtained, from a completed upload.
+      description: Idempotent on `uploadId`; repeating the call returns the same document (200).
+      parameters:
+        - { $ref: "#/components/parameters/Id" }
+        - { $ref: "#/components/parameters/OptionalIdempotencyKey" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SourcedDocumentCreate" }
+      responses:
+        "201":
+          description: Recorded
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/IdRef" }
+        "200":
+          description: Already recorded from this upload
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/IdRef" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+        "500": { $ref: "#/components/responses/ServerError" }
+
+  # ================================================================ documents
+  /documents:
+    get:
+      tags: [documents]
+      operationId: listDocuments
+      summary: Every document the caller can see, newest record first
+      parameters:
+        - { $ref: "#/components/parameters/Limit" }
+        - { $ref: "#/components/parameters/Cursor" }
+        - name: updatesWaiting
+          in: query
+          description: Only documents with newer copies the caller has not unlocked
+          schema: { type: boolean }
+      responses:
+        "200":
+          description: Page
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DocumentPage" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "500": { $ref: "#/components/responses/ServerError" }
+
+  /documents/{id}:
+    get:
+      tags: [documents]
+      operationId: getDocument
+      summary: A document with its integrity panel (ledger entry, inclusion proof, anchoring)
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      responses:
+        "200":
+          description: Document
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DocumentDetail" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "500": { $ref: "#/components/responses/ServerError" }
+
+  /documents/{id}/quote:
+    get:
+      tags: [documents]
+      operationId: quoteDocument
+      summary: What unlocking would cost under the active billing policy
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      responses:
+        "200":
+          description: Quote
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Quote" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "500": { $ref: "#/components/responses/ServerError" }
+
+  /documents/{id}/unlock:
+    post:
+      tags: [documents]
+      operationId: unlockDocument
+      summary: Unlock for the caller's whole organisation. Idempotent.
+      parameters:
+        - { $ref: "#/components/parameters/Id" }
+        - { $ref: "#/components/parameters/IdempotencyKey" }
+      responses:
+        "201":
+          description: Unlocked
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Entitlement" }
+        "200":
+          description: Already unlocked or owned; nothing charged
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Entitlement" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+        "500": { $ref: "#/components/responses/ServerError" }
+
+  /documents/{id}/download:
+    get:
+      tags: [documents]
+      operationId: downloadDocument
+      summary: The file, as an attachment
+      description: |
+        The access is written to the access log before any byte is sent.
+        `X-Content-SHA256` carries the fingerprint recorded on the ledger.
+      parameters:
+        - { $ref: "#/components/parameters/Id" }
+        - name: purpose
+          in: query
+          description: Why it is being opened (kept in the access log)
+          schema: { type: string, maxLength: 200 }
+      responses:
+        "200":
+          description: File
+          headers:
+            Content-Disposition: { schema: { type: string } }
+            X-Content-SHA256: { schema: { $ref: "#/components/schemas/Sha256Hex" } }
+          content:
+            application/pdf: { schema: { type: string, format: binary } }
+            image/jpeg: { schema: { type: string, format: binary } }
+            image/png: { schema: { type: string, format: binary } }
+            image/tiff: { schema: { type: string, format: binary } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "500": { $ref: "#/components/responses/ServerError" }
+
+  /documents/{id}/proof:
+    get:
+      tags: [documents]
+      operationId: getDocumentProof
+      summary: The portable proof bundle of a document the caller may open
+      description: |
+        Checkable offline, without trusting us: `ledgerctl verify-proof
+        bundle.json --file <document> --keys ledger-keys.json`. Only for
+        callers who may open the document (403 otherwise); 404
+        `not_anchored` until a witness has confirmed its checkpoint.
+      parameters:
+        - { $ref: "#/components/parameters/Id" }
+      responses:
+        "200":
+          description: Bundle
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProofBundle" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "500": { $ref: "#/components/responses/ServerError" }
+
+  /documents/{id}/access-log:
+    get:
+      tags: [documents]
+      operationId: listDocumentAccessLog
+      summary: Who opened this document (customers see their own organisation's accesses)
+      parameters:
+        - { $ref: "#/components/parameters/Id" }
+        - { $ref: "#/components/parameters/Limit" }
+        - { $ref: "#/components/parameters/Cursor" }
+      responses:
+        "200":
+          description: Page
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AccessLogPage" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "500": { $ref: "#/components/responses/ServerError" }
+
+  # ================================================================ uploads
+  /uploads:
+    post:
+      tags: [uploads]
+      operationId: createUpload
+      summary: Start a chunked upload (PDF, JPEG, PNG or TIFF; at most 25 MiB)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UploadCreate" }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Upload" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "413": { $ref: "#/components/responses/PayloadTooLarge" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        "500": { $ref: "#/components/responses/ServerError" }
+
+  /uploads/{id}:
+    get:
+      tags: [uploads]
+      operationId: getUpload
+      summary: Upload status (which parts arrived), to resume after a failure
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      responses:
+        "200":
+          description: Upload
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Upload" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "500": { $ref: "#/components/responses/ServerError" }
+    delete:
+      tags: [uploads]
+      operationId: abortUpload
+      summary: Abandon an upload that has not been used; its parts are deleted
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      responses:
+        "204": { $ref: "#/components/responses/NoContent" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "500": { $ref: "#/components/responses/ServerError" }
+
+  /uploads/{id}/parts/{partNumber}:
+    put:
+      tags: [uploads]
+      operationId: putUploadPart
+      summary: Send one part (raw bytes). Repeating a part replaces it.
+      description: |
+        Every part except the last must be exactly `partSize` bytes; the last
+        carries the remainder. Parts may arrive in any order.
+      parameters:
+        - { $ref: "#/components/parameters/Id" }
+        - { $ref: "#/components/parameters/PartNumber" }
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema: { type: string, format: binary, maxLength: 4194304 }
+      responses:
+        "200":
+          description: Stored
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UploadPart" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "413": { $ref: "#/components/responses/PayloadTooLarge" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        "500": { $ref: "#/components/responses/ServerError" }
+
+  /uploads/{id}/complete:
+    post:
+      tags: [uploads]
+      operationId: completeUpload
+      summary: Assemble the parts, hash, check the type and store encrypted
+      description: |
+        Recomputes SHA-256 (a client `sha256` given at creation must match:
+        `upload_hash_mismatch`), checks the size (`upload_size_mismatch`),
+        sniffs the type from the bytes (`upload_type_not_allowed`). Missing
+        parts answer `upload_incomplete`. Completing twice returns the same
+        result.
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      responses:
+        "200":
+          description: Completed
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Upload" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+        "500": { $ref: "#/components/responses/ServerError" }
+
+  # ================================================================ submissions
+  /submissions:
+    get:
+      tags: [submissions]
+      operationId: listSubmissions
+      summary: "The organisation's submissions, newest first"
+      parameters:
+        - { $ref: "#/components/parameters/Limit" }
+        - { $ref: "#/components/parameters/Cursor" }
+        - name: status
+          in: query
+          schema: { $ref: "#/components/schemas/SubmissionStatus" }
+      responses:
+        "200":
+          description: Page
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SubmissionPage" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "500": { $ref: "#/components/responses/ServerError" }
+    post:
+      tags: [submissions]
+      operationId: createSubmission
+      summary: Start a draft for a property on the caller's list
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SubmissionCreate" }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Submission" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+        "500": { $ref: "#/components/responses/ServerError" }
+
+  /submissions/{id}:
+    get:
+      tags: [submissions]
+      operationId: getSubmission
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      responses:
+        "200":
+          description: Submission
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Submission" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "500": { $ref: "#/components/responses/ServerError" }
+
+  /submissions/{id}/files:
+    post:
+      tags: [submissions]
+      operationId: attachSubmissionFile
+      summary: Attach a completed upload to a draft or needs-info submission
+      description: Idempotent on `uploadId`; repeating returns the same file (200). At most 20 files.
+      parameters:
+        - { $ref: "#/components/parameters/Id" }
+        - { $ref: "#/components/parameters/OptionalIdempotencyKey" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SubmissionFileAttach" }
+      responses:
+        "201":
+          description: Attached
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SubmissionFile" }
+        "200":
+          description: Already attached from this upload
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SubmissionFile" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+        "500": { $ref: "#/components/responses/ServerError" }
+
+  /submissions/{id}/files/{fileId}/content:
+    get:
+      tags: [submissions]
+      operationId: getSubmissionFileContent
+      summary: An attached file (the submitting organisation or a reviewer), as an attachment
+      parameters:
+        - { $ref: "#/components/parameters/Id" }
+        - { $ref: "#/components/parameters/FileId" }
+      responses:
+        "200":
+          description: File
+          headers:
+            Content-Disposition: { schema: { type: string } }
+          content:
+            application/pdf: { schema: { type: string, format: binary } }
+            image/jpeg: { schema: { type: string, format: binary } }
+            image/png: { schema: { type: string, format: binary } }
+            image/tiff: { schema: { type: string, format: binary } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "500": { $ref: "#/components/responses/ServerError" }
+
+  /submissions/{id}/submit:
+    post:
+      tags: [submissions]
+      operationId: submitSubmission
+      summary: Send to the review queue
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SubmissionSubmit" }
+      responses:
+        "200":
+          description: Submitted
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Submission" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+        "500": { $ref: "#/components/responses/ServerError" }
+
+  /submissions/{id}/withdraw:
+    post:
+      tags: [submissions]
+      operationId: withdrawSubmission
+      summary: Pull a submission back before a decision
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      responses:
+        "200":
+          description: Withdrawn
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Submission" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "500": { $ref: "#/components/responses/ServerError" }
+
+  # ================================================================ review
+  /review/queue:
+    get:
+      tags: [review]
+      operationId: listReviewQueue
+      summary: Reviewers. Open work, most urgent first (needs-info last).
+      parameters:
+        - { $ref: "#/components/parameters/Limit" }
+        - { $ref: "#/components/parameters/Cursor" }
+      responses:
+        "200":
+          description: Page
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ReviewItemPage" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "500": { $ref: "#/components/responses/ServerError" }
+
+  /review/claim-next:
+    post:
+      tags: [review]
+      operationId: claimNextReview
+      summary: Claim the most urgent unclaimed submission
+      responses:
+        "200":
+          description: Claimed
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Submission" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "500": { $ref: "#/components/responses/ServerError" }
+
+  /review/{id}/claim:
+    post:
+      tags: [review]
+      operationId: claimReview
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      responses:
+        "200":
+          description: Claimed
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Submission" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "500": { $ref: "#/components/responses/ServerError" }
+
+  /review/{id}/release:
+    post:
+      tags: [review]
+      operationId: releaseReview
+      summary: Put a claimed item back in the queue
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      responses:
+        "200":
+          description: Released
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Submission" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "500": { $ref: "#/components/responses/ServerError" }
+
+  /review/{id}/decision:
+    post:
+      tags: [review]
+      operationId: decideReview
+      summary: Accept (each file becomes an immutable private document), reject, or ask for more information
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ReviewDecision" }
+      responses:
+        "200":
+          description: Decided
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Submission" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+        "500": { $ref: "#/components/responses/ServerError" }
+
+  # ================================================================ search requests
+  /search-requests:
+    get:
+      tags: [search-requests]
+      operationId: listSearchRequests
+      summary: "The organisation's search requests, newest first"
+      parameters:
+        - { $ref: "#/components/parameters/Limit" }
+        - { $ref: "#/components/parameters/Cursor" }
+        - name: status
+          in: query
+          schema: { type: string, enum: [open, sourcing, fulfilled, not_found, cancelled] }
+      responses:
+        "200":
+          description: Page
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SearchRequestPage" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "500": { $ref: "#/components/responses/ServerError" }
+    post:
+      tags: [search-requests]
+      operationId: createSearchRequest
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SearchRequestCreate" }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SearchRequest" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+        "500": { $ref: "#/components/responses/ServerError" }
+
+  /search-requests/{id}:
+    get:
+      tags: [search-requests]
+      operationId: getSearchRequest
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      responses:
+        "200":
+          description: Request
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SearchRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "500": { $ref: "#/components/responses/ServerError" }
+
+  /search-requests/{id}/cancel:
+    post:
+      tags: [search-requests]
+      operationId: cancelSearchRequest
+      summary: Cancel an open request
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      responses:
+        "200":
+          description: Cancelled
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SearchRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "500": { $ref: "#/components/responses/ServerError" }
+
+  /sourcing/queue:
+    get:
+      tags: [search-requests]
+      operationId: listSourcingQueue
+      summary: Staff. Open and in-progress requests, earliest due first.
+      parameters:
+        - { $ref: "#/components/parameters/Limit" }
+        - { $ref: "#/components/parameters/Cursor" }
+      responses:
+        "200":
+          description: Page
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SearchRequestPage" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "500": { $ref: "#/components/responses/ServerError" }
+
+  /sourcing/{id}/start:
+    post:
+      tags: [search-requests]
+      operationId: startSourcing
+      summary: Staff. Match the request to a property and choose a lawful route.
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SourcingStart" }
+      responses:
+        "200":
+          description: Sourcing
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SearchRequest" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+        "500": { $ref: "#/components/responses/ServerError" }
+
+  /sourcing/{id}/close:
+    post:
+      tags: [search-requests]
+      operationId: closeSourcing
+      summary: "Staff. Close as fulfilled (documents attached) or not_found (\"not found in X as of DATE\")."
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SourcingClose" }
+      responses:
+        "200":
+          description: Closed
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SearchRequest" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+        "500": { $ref: "#/components/responses/ServerError" }
+
+  # ================================================================ ledger
+  /ledger/head:
+    get:
+      tags: [ledger]
+      operationId: getLedgerHead
+      summary: Staff. Last seq and hash, anchoring progress.
+      responses:
+        "200":
+          description: Head
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LedgerHead" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "500": { $ref: "#/components/responses/ServerError" }
+
+  /ledger/verify:
+    get:
+      tags: [ledger]
+      operationId: verifyLedger
+      summary: Staff. Recompute the whole chain in Go and in SQL.
+      responses:
+        "200":
+          description: Result
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LedgerVerifyResult" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "500": { $ref: "#/components/responses/ServerError" }
+
+  /ledger/entries:
+    get:
+      tags: [ledger]
+      operationId: listLedgerEntries
+      summary: Staff. Entries, newest first.
+      parameters:
+        - { $ref: "#/components/parameters/Limit" }
+        - { $ref: "#/components/parameters/Cursor" }
+        - name: entityType
+          in: query
+          schema: { type: string, pattern: "^[a-z][a-z_]{0,39}$" }
+        - name: entityId
+          in: query
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Page
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LedgerEntryPage" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "500": { $ref: "#/components/responses/ServerError" }
+
+  /ledger/entries/{seq}:
+    get:
+      tags: [ledger]
+      operationId: getLedgerEntry
+      summary: Staff. One entry.
+      parameters: [{ $ref: "#/components/parameters/Seq" }]
+      responses:
+        "200":
+          description: Entry
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LedgerEntry" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "500": { $ref: "#/components/responses/ServerError" }
+
+  /ledger/entries/{seq}/proof:
+    get:
+      tags: [ledger]
+      operationId: getLedgerEntryProof
+      summary: Staff. RFC 6962 audit path tying one entry to its confirmed checkpoint.
+      parameters: [{ $ref: "#/components/parameters/Seq" }]
+      responses:
+        "200":
+          description: Proof
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LedgerEntryProof" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "500": { $ref: "#/components/responses/ServerError" }
+
+  /ledger/checkpoints:
+    get:
+      tags: [ledger]
+      operationId: listCheckpoints
+      summary: Staff. Checkpoints and their witnesses, newest first.
+      parameters:
+        - { $ref: "#/components/parameters/Limit" }
+        - { $ref: "#/components/parameters/Cursor" }
+      responses:
+        "200":
+          description: Page
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CheckpointPage" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "500": { $ref: "#/components/responses/ServerError" }

@@ -43,6 +43,7 @@ jobs:
       chaincode: ${{ steps.d.outputs.chaincode }}
       web: ${{ steps.d.outputs.web }}
       container: ${{ steps.d.outputs.container }}
+      contracts: ${{ steps.d.outputs.contracts }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -56,6 +57,7 @@ jobs:
             echo "chaincode=$(has chaincode/recordanchor/go.mod)"
             echo "web=$(has web/package.json)"
             echo "container=$(has Dockerfile)"
+            echo "contracts=$(has contracts/CheckpointAnchor.sol)"
           } | tee -a "$GITHUB_OUTPUT"
 
   go:
@@ -220,6 +222,72 @@ jobs:
         env:
           NEXT_TELEMETRY_DISABLED: "1"
 
+  e2e:
+    name: e2e (Playwright + axe)
+    needs: [detect, web]
+    if: needs.detect.outputs.web == 'true' && needs.detect.outputs.go == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: registry
+          POSTGRES_PASSWORD: registry-ci
+          POSTGRES_DB: registry
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U registry" --health-interval 2s
+          --health-timeout 3s --health-retries 30
+    env:
+      E2E_PG_ADMIN_URL: postgres://registry:registry-ci@localhost:5432/registry?sslmode=disable
+      NEXT_TELEMETRY_DISABLED: "1"
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: web/package.json
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - name: install chromium
+        run: pnpm exec playwright install --with-deps chromium
+      - name: end-to-end tests against the real API and Postgres
+        run: pnpm run test:e2e
+
+  contracts:
+    name: contracts (solc build matches bindings)
+    needs: detect
+    if: needs.detect.outputs.contracts == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: install solc 0.8.28 (checksum pinned)
+        run: |
+          curl -sSfL -o /tmp/solc https://github.com/ethereum/solidity/releases/download/v0.8.28/solc-static-linux
+          echo "9a0fb7e0db2c0641dbae1c5cc645dc686820c83af516226abb1c0a2f76636f25  /tmp/solc" | sha256sum -c -
+          chmod +x /tmp/solc
+      - name: compiled output matches the committed build
+        run: |
+          /tmp/solc --evm-version cancun --optimize --optimize-runs 200 --metadata-hash none \
+            --abi --bin -o /tmp/out contracts/CheckpointAnchor.sol
+          diff /tmp/out/CheckpointAnchor.abi contracts/build/CheckpointAnchor.abi
+          diff /tmp/out/CheckpointAnchor.bin contracts/build/CheckpointAnchor.bin
+
   container:
     name: container image
     needs: detect
@@ -251,7 +319,7 @@ jobs:
     # The single required check. Do not rename without updating the ruleset.
     name: ci-ok
     if: always()
-    needs: [detect, workflows, go, migrations, chaincode, web, container]
+    needs: [detect, workflows, go, migrations, chaincode, web, e2e, contracts, container]
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:

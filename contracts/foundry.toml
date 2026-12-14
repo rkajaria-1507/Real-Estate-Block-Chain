@@ -1,0 +1,11 @@
+# Same settings as contracts/build (see README): solc 0.8.28, cancun,
+# optimizer 200 runs, no metadata hash.
+[profile.default]
+src = "."
+test = "test"
+out = "out"
+solc_version = "0.8.28"
+evm_version = "cancun"
+optimizer = true
+optimizer_runs = 200
+bytecode_hash = "none"

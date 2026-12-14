@@ -1,0 +1,11 @@
+# Only the Go module is needed to build cmd/api. Patterns are anchored with a
+# leading slash: an unanchored "api/" also matches cmd/api/ and removes the
+# entrypoint.
+/docs/
+/deploy/
+/chaincode/
+/api/
+/*.md
+/web/
+/contracts/
+/e2e/
