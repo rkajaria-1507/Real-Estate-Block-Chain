@@ -51,7 +51,8 @@ jobs:
     name: codeql (${{ matrix.language }})
     needs: detect
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # Go analysis extracts go-ethereum and the AWS SDK; it ran past 30 minutes.
+    timeout-minutes: 75
     permissions:
       contents: read
       security-events: write # upload results to the Security tab
@@ -127,7 +128,7 @@ jobs:
           cache: false
       - name: scan every lockfile
         run: |
-          if ! git ls-files | grep -Eq '(^|/)(go\.sum|pnpm-lock\.yaml|package-lock\.json)$'; then
+          if ! grep -Eq '(^|/)(go\.sum|pnpm-lock\.yaml|package-lock\.json)$' < <(git ls-files); then
             echo "no lockfiles yet; skipped"; exit 0
           fi
           go run github.com/google/osv-scanner/v2/cmd/osv-scanner@v2.7.1 scan source --recursive .
@@ -177,6 +178,6 @@ jobs:
           RESULTS: ${{ toJSON(needs.*.result) }}
         run: |
           echo "$RESULTS"
-          if echo "$RESULTS" | grep -Eq '"(failure|cancelled)"'; then
+          if grep -Eq '"(failure|cancelled)"' <<<"$RESULTS"; then
             echo "::error::a security scan failed or was cancelled"; exit 1
           fi

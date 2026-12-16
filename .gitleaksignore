@@ -1,3 +1,8 @@
 # Reviewed false positives only: each line is one exact finding (commit:file:rule:line).
 # deploy/compose/app.env holds a labelled dev-only BLOB_MASTER_KEY for local docker compose.
 334c6e2a46b244a58336b0fa2100b4c496e932df:deploy/compose/app.env:generic-api-key:6
+# Same dev-only compose key, re-committed by the squash merge of PR 5.
+5a064a4efaae3773bccf94745a5a3e69f5537ae3:deploy/compose/app.env:generic-api-key:6
+# Test-only cron bearer token used by the integration tests against a throwaway server.
+5f715f4f6c003633b7c0588016a0e8883b3bce92:internal/integration/http_test.go:generic-api-key:18
+5a064a4efaae3773bccf94745a5a3e69f5537ae3:internal/integration/http_test.go:generic-api-key:22
