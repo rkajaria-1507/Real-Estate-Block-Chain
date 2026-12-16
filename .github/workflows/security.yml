@@ -51,7 +51,8 @@ jobs:
     name: codeql (${{ matrix.language }})
     needs: detect
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # Go analysis extracts go-ethereum and the AWS SDK; it ran past 30 minutes.
+    timeout-minutes: 75
     permissions:
       contents: read
       security-events: write # upload results to the Security tab
