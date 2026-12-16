@@ -15,5 +15,10 @@ CREATE TABLE registry.demo_seed (
 );
 GRANT SELECT, INSERT ON registry.demo_seed TO registry_app;
 
+-- Databases seeded before this marker existed: keep the old behaviour (treat
+-- the seed as done) rather than flag every existing demo as incomplete.
+INSERT INTO registry.demo_seed (completed_at)
+SELECT now() WHERE EXISTS (SELECT 1 FROM registry.organisation WHERE kind = 'platform');
+
 -- +goose Down
 DROP TABLE registry.demo_seed;
