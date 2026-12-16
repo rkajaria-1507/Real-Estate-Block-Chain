@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io/fs"
 	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -96,17 +97,24 @@ func ProvisionLoginRole(ctx context.Context, pool *pgxpool.Pool, servingURL, mem
 		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = $1)`, role).Scan(&exists); err != nil {
 			return err
 		}
-		verb := "ALTER ROLE %I WITH LOGIN PASSWORD %L"
-		if !exists {
-			verb = "CREATE ROLE %I LOGIN PASSWORD %L"
-		}
-		steps := []struct {
+		type step struct {
 			format string
 			args   []any
-		}{
-			{verb, []any{role, cfg.Password}},
-			{"GRANT %I TO %I", []any{memberOf, role}},
 		}
+		var steps []step
+		switch {
+		case !exists:
+			steps = append(steps, step{"CREATE ROLE %I LOGIN PASSWORD %L", []any{role, cfg.Password}})
+		case !canLogIn(ctx, cfg):
+			// Only re-password when the serving URL cannot already log in.
+			// ALTER ROLE ... PASSWORD writes a fresh SCRAM verifier (new salt)
+			// even for the same password; a pooler that caches verifiers
+			// (Supavisor) then rejects the other live instances' new
+			// connections until its cache refreshes. Re-passwording on every
+			// cold start broke concurrent starts mid-seed.
+			steps = append(steps, step{"ALTER ROLE %I WITH LOGIN PASSWORD %L", []any{role, cfg.Password}})
+		}
+		steps = append(steps, step{"GRANT %I TO %I", []any{memberOf, role}})
 		for _, st := range steps {
 			var sql string
 			if err := tx.QueryRow(ctx, `SELECT format($1::text, VARIADIC $2::text[])`, st.format, toText(st.args)).Scan(&sql); err != nil {
@@ -119,6 +127,20 @@ func ProvisionLoginRole(ctx context.Context, pool *pgxpool.Pool, servingURL, mem
 		return nil
 	})
 	return role, err
+}
+
+// canLogIn reports whether the serving credentials already authenticate.
+// Any failure (wrong password, role without LOGIN, unreachable) means "no":
+// the caller then sets the password, which is the safe direction.
+func canLogIn(ctx context.Context, cfg *pgx.ConnConfig) bool {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	conn, err := pgx.ConnectConfig(ctx, cfg)
+	if err != nil {
+		return false
+	}
+	_ = conn.Close(ctx)
+	return true
 }
 
 func toText(args []any) []string {

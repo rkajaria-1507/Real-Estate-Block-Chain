@@ -192,4 +192,30 @@ func TestBaselineNoOpOnceVersionedAndProvisionLoginRole(t *testing.T) {
 		}
 		conn.Close(ctx)
 	}
+
+	// A cold start whose serving URL already logs in must not re-password the
+	// role: a new SCRAM verifier breaks pooled logins of other live instances.
+	plain := *u
+	plain.User = url.UserPassword(role, "two-pw")
+	verifier := func() string {
+		var v string
+		if err := a.Pool.QueryRow(ctx, `SELECT rolpassword FROM pg_authid WHERE rolname = $1`, role).Scan(&v); err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	v1 := verifier()
+	if _, err := db.ProvisionLoginRole(ctx, a.Pool, plain.String(), "registry_app"); err != nil {
+		t.Fatal(err)
+	}
+	if v2 := verifier(); v2 != v1 {
+		t.Fatal("provisioning with the current password must not rewrite the verifier")
+	}
+	plain.User = url.UserPassword(role, "three-pw")
+	if _, err := db.ProvisionLoginRole(ctx, a.Pool, plain.String(), "registry_app"); err != nil {
+		t.Fatal(err)
+	}
+	if v3 := verifier(); v3 == v1 {
+		t.Fatal("a changed password must be applied")
+	}
 }

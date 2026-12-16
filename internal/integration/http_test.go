@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -50,6 +51,17 @@ func TestSeedAndHTTPSurface(t *testing.T) {
 	}
 	if again, err := seed.Run(ctx, a); err != nil || again {
 		t.Fatalf("seed must be idempotent: %v %v", again, err)
+	}
+	// Demo organisations without the completion marker: a partial seed must
+	// be reported, not silently skipped.
+	if _, err := a.Pool.Exec(ctx, `DELETE FROM registry.demo_seed`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := seed.Run(ctx, a); !errors.Is(err, seed.ErrIncomplete) {
+		t.Fatalf("partial seed: err = %v, want ErrIncomplete", err)
+	}
+	if _, err := a.Pool.Exec(ctx, `INSERT INTO registry.demo_seed DEFAULT VALUES`); err != nil {
+		t.Fatal(err)
 	}
 	srv := httptest.NewServer(a.Handler(httpapi.New(a).Routes()))
 	defer srv.Close()

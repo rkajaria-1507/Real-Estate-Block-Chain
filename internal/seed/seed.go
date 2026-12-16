@@ -43,6 +43,11 @@ var Users = []User{
 	{"seed-other-firm", "otherfirm@demo.invalid", "Other Firm Advocate (demo)", "customer_admin", "OTHER_FIRM"},
 }
 
+// ErrIncomplete is returned when demo organisations exist but the seed never
+// recorded completion: another instance is still seeding, or an earlier seed
+// failed part-way and the demo database needs a reset.
+var ErrIncomplete = errors.New("seed: demo data exists but the seed did not complete (still running elsewhere, or reset the demo database)")
+
 // ErrProduction is returned when asked to seed a production database.
 var ErrProduction = errors.New("seed: refusing to load demo data into a production environment")
 
@@ -53,18 +58,28 @@ func Run(ctx context.Context, a *app.App) (bool, error) {
 	if a.Cfg.IsProduction() {
 		return false, ErrProduction
 	}
-	var exists bool
-	if err := a.Pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM registry.organisation WHERE kind = 'platform')`).Scan(&exists); err != nil {
+	var exists, completed bool
+	if err := a.Pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM registry.organisation WHERE kind = 'platform'),
+	                                       EXISTS (SELECT 1 FROM registry.demo_seed)`).Scan(&exists, &completed); err != nil {
 		return false, err
 	}
-	if exists {
+	switch {
+	case completed:
 		return false, nil
+	case exists:
+		// Either another cold start is part-way through the story, or an
+		// earlier one failed after the base committed. The story is not
+		// idempotent, so do not retry it here: report it.
+		return false, ErrIncomplete
 	}
 	if err := base(ctx, a); err != nil {
 		return false, fmt.Errorf("seed base: %w", err)
 	}
 	if err := story(ctx, a); err != nil {
 		return false, fmt.Errorf("seed story: %w", err)
+	}
+	if _, err := a.Pool.Exec(ctx, `INSERT INTO registry.demo_seed DEFAULT VALUES`); err != nil {
+		return false, fmt.Errorf("seed marker: %w", err)
 	}
 	return true, nil
 }
