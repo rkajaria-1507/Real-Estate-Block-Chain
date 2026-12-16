@@ -19,7 +19,7 @@ import (
 	"github.com/rkajaria-1507/real-estate-block-chain/internal/testutil"
 )
 
-const cronSecret = "cron-secret-for-tests-0123456789abcdef"
+const cronSecret = "cron-secret-for-tests-0123456789abcdef" // gitleaks:allow (test-only bearer token)
 
 type docItem struct {
 	ID            string `json:"id"`

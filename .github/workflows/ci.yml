@@ -91,7 +91,7 @@ jobs:
         run: go mod tidy -diff
       - name: gofmt
         run: |
-          unformatted="$(gofmt -l $(go list -f '{{.Dir}}' ./...))"
+          unformatted="$(go list -f '{{.Dir}}' ./... | xargs gofmt -l)"
           if [ -n "$unformatted" ]; then echo "::error::gofmt needed:"; echo "$unformatted"; exit 1; fi
       - name: go vet
         run: go vet ./...
@@ -328,6 +328,6 @@ jobs:
           RESULTS: ${{ toJSON(needs.*.result) }}
         run: |
           echo "$RESULTS"
-          if echo "$RESULTS" | grep -Eq '"(failure|cancelled)"'; then
+          if grep -Eq '"(failure|cancelled)"' <<<"$RESULTS"; then
             echo "::error::a CI job failed or was cancelled"; exit 1
           fi
