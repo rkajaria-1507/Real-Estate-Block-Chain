@@ -46,6 +46,9 @@ func main() {
 		switch {
 		case db.PgCode(err) == db.CodeUniqueViolation:
 			log.Info("demo seed: another instance seeded concurrently") // its base transaction won
+		case errors.Is(err, seed.ErrIncomplete):
+			// Serve anyway: exiting would only restart into the same state.
+			log.Warn("demo seed incomplete", "err", err)
 		case err != nil:
 			log.Error("demo seed failed", "err", err)
 			os.Exit(1)
