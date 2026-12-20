@@ -488,7 +488,7 @@ func (s *Service) HandleWebhook(ctx context.Context, provider string, h http.Hea
 				// visible, and alert: either the order was altered at the
 				// gateway or our records are wrong.
 				s.log.Error("payment amount does not match the purchase", "purchase_id", k.ID.String(),
-					"expected_paise", k.AmountPaise, "got_paise", ev.AmountPaise, "currency_matches", ev.Currency == k.Currency, "alert", true)
+					"expected_paise", k.AmountPaise, "amount_matches", ev.AmountPaise == k.AmountPaise, "currency_matches", ev.Currency == k.Currency, "alert", true)
 				return apperr.Conflict("payment does not match the purchase").WithCode("payment_mismatch")
 			}
 			e, _, err := ApplyEntry(ctx, tx, NewEntry{
