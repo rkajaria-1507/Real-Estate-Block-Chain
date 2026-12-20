@@ -51,8 +51,7 @@ jobs:
     name: codeql (${{ matrix.language }})
     needs: detect
     runs-on: ubuntu-latest
-    # Go analysis extracts go-ethereum and the AWS SDK; it ran past 30 minutes.
-    timeout-minutes: 75
+    timeout-minutes: 45
     permissions:
       contents: read
       security-events: write # upload results to the Security tab
@@ -72,8 +71,14 @@ jobs:
       - uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
         with:
           languages: ${{ matrix.language }}
-          build-mode: ${{ matrix.language == 'go' && 'autobuild' || 'none' }}
+          # Go is built explicitly. Autobuild runs the first Makefile target,
+          # which was `docker compose up`: it never returns, so every Go
+          # analysis hung until the job timed out and was cancelled.
+          build-mode: ${{ matrix.language == 'go' && 'manual' || 'none' }}
           queries: security-extended
+      - if: matrix.language == 'go'
+        name: build Go for CodeQL
+        run: go build ./...
       - uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
         with:
           category: /language:${{ matrix.language }}
