@@ -20,7 +20,7 @@ would make every other model a migration and a rewrite of the unlock path.
    (inside the unlock transaction, after the entitlement row is inserted).
 2. `portal.entitlement` stores `policy`, `price_minor` (integer) and
    `price_unit`, copied at unlock time. It has no credit columns.
-3. Only `Free` is built. `BILLING_POLICY` selects the policy at start-up.
+3. `Free` is the default; `Credits` was added by ADR 0013. `BILLING_POLICY` selects the policy at start-up.
 4. A new model is a new `Policy` plus its own migration for whatever state it
    needs (a credit account, a subscription period). ADR 0005's credit ledger
    design (append-only entries, row lock on the balance, `CHECK (balance >= 0)`)

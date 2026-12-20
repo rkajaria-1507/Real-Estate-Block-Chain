@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import {
   BookOpenCheck,
+  Coins,
   ClipboardCheck,
   FileStack,
   Home,
@@ -29,6 +30,7 @@ const icons: Record<IconName, LucideIcon> = {
   ledger: BookOpenCheck,
   organisations: Landmark,
   access: UserPlus,
+  credits: Coins,
 };
 
 export function NavList({

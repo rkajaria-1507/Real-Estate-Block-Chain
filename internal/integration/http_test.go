@@ -14,6 +14,7 @@ import (
 
 	dbmig "github.com/rkajaria-1507/real-estate-block-chain/db"
 	"github.com/rkajaria-1507/real-estate-block-chain/internal/app"
+	"github.com/rkajaria-1507/real-estate-block-chain/internal/billing"
 	"github.com/rkajaria-1507/real-estate-block-chain/internal/httpapi"
 	proofpkg "github.com/rkajaria-1507/real-estate-block-chain/internal/proof"
 	"github.com/rkajaria-1507/real-estate-block-chain/internal/seed"
@@ -43,6 +44,9 @@ func tokenFor(subject string, aal string, email string) string {
 func TestSeedAndHTTPSurface(t *testing.T) {
 	cfg := testutil.Config(t)
 	cfg.CronSecret = cronSecret
+	// Payments through the no-money stub so the billing endpoints are covered;
+	// the unlock policy stays free for the rest of the surface.
+	cfg.PaymentProvider, cfg.PaymentWebhookSecret = "stub", stubSecret
 	a := testutil.NewApp(t, cfg)
 	ctx := context.Background()
 	done, err := seed.Run(ctx, a)
@@ -747,6 +751,104 @@ func TestSeedAndHTTPSurface(t *testing.T) {
 		}
 		cl.json(call{method: "GET", path: "/access-requests", token: admin}, 200, &reqs)
 		cl.json(call{method: "GET", path: "/access-requests/" + reqs.Items[0].ID, token: admin}, 200, nil)
+	})
+
+	t.Run("billing", func(t *testing.T) {
+		cl := &client{t: t, base: cl.base, c: cl.c}
+		var me struct {
+			Organisation struct {
+				ID string `json:"id"`
+			} `json:"organisation"`
+		}
+		cl.json(call{method: "GET", path: "/me", token: advocate}, 200, &me)
+		org := me.Organisation.ID
+		credits := "/organisations/" + org + "/credits"
+
+		var acct struct {
+			Balance         int64  `json:"balance"`
+			ActivePolicy    string `json:"activePolicy"`
+			PaymentsEnabled bool   `json:"paymentsEnabled"`
+		}
+		cl.json(call{method: "GET", path: credits, token: associate}, 200, &acct)
+		if acct.Balance != 0 || acct.ActivePolicy != "free" || !acct.PaymentsEnabled {
+			t.Fatalf("account = %+v", acct)
+		}
+		cl.problem(call{method: "GET", path: credits, token: other}, 404, "not_found")
+		cl.problem(call{method: "GET", path: credits}, 401, "unauthenticated")
+
+		// Staff grant; customers cannot.
+		key := map[string]string{"Idempotency-Key": "http-grant-0001"}
+		grant := map[string]any{"kind": "grant", "amount": 7, "reason": "pilot allowance"}
+		cl.problem(call{method: "POST", path: credits + "/entries", token: advocate, header: key, body: grant}, 403, "forbidden")
+		cl.problem(call{method: "POST", path: credits + "/entries", token: admin, body: grant, malformed: true}, 422, "idempotency_key_required")
+		cl.json(call{method: "POST", path: credits + "/entries", token: admin, header: key, body: grant}, 201, nil)
+		cl.json(call{method: "POST", path: credits + "/entries", token: admin, header: key, body: grant}, 200, nil)
+		cl.problem(call{method: "POST", path: credits + "/entries", token: admin, header: map[string]string{"Idempotency-Key": "http-grant-0002"},
+			body: map[string]any{"kind": "expiry", "amount": -8, "reason": "too much"}}, 409, "insufficient_credits")
+		var entries struct {
+			Items []struct {
+				Kind         string  `json:"kind"`
+				Amount       int64   `json:"amount"`
+				BalanceAfter int64   `json:"balanceAfter"`
+				Reason       *string `json:"reason"`
+			} `json:"items"`
+		}
+		cl.json(call{method: "GET", path: credits + "/entries", token: associate}, 200, &entries)
+		if len(entries.Items) != 1 || entries.Items[0].Amount != 7 || entries.Items[0].BalanceAfter != 7 || entries.Items[0].Reason != nil {
+			t.Fatalf("customer view of entries = %+v", entries)
+		}
+		cl.json(call{method: "GET", path: credits + "/entries?limit=1", token: admin}, 200, nil)
+
+		// Packs: nothing for sale until staff enable one.
+		var packs struct {
+			Items []struct {
+				Code string `json:"code"`
+			} `json:"items"`
+		}
+		cl.json(call{method: "GET", path: "/billing/packs", token: advocate}, 200, &packs)
+		if len(packs.Items) != 0 {
+			t.Fatalf("customers see %d inactive packs", len(packs.Items))
+		}
+		cl.json(call{method: "GET", path: "/billing/packs", token: admin}, 200, &packs)
+		if len(packs.Items) != 3 {
+			t.Fatalf("staff see %d packs, want the 3 placeholders", len(packs.Items))
+		}
+		pack := map[string]any{"label": "Starter", "credits": 10, "pricePaise": 500000, "isActive": true}
+		cl.problem(call{method: "PUT", path: "/billing/packs/starter", token: advocate, body: pack}, 403, "forbidden")
+		cl.json(call{method: "PUT", path: "/billing/packs/starter", token: admin, body: pack}, 200, nil)
+
+		// Purchase, then the provider's signed webhook adds the credits.
+		buy := map[string]any{"packCode": "starter"}
+		bkey := map[string]string{"Idempotency-Key": "http-buy-0001"}
+		cl.problem(call{method: "POST", path: credits + "/purchases", token: associate, header: bkey, body: buy}, 403, "forbidden")
+		var purchase struct {
+			ID              string `json:"id"`
+			ProviderOrderID string `json:"providerOrderId"`
+			Status          string `json:"status"`
+		}
+		cl.json(call{method: "POST", path: credits + "/purchases", token: advocate, header: bkey, body: buy}, 201, &purchase)
+		cl.json(call{method: "POST", path: credits + "/purchases", token: advocate, header: bkey, body: buy}, 200, nil)
+		cl.json(call{method: "GET", path: credits + "/purchases", token: associate}, 200, nil)
+
+		event := fmt.Sprintf(`{"id":"evt_http_1","type":"payment.captured","orderId":%q,"amountPaise":500000,"currency":"INR"}`, purchase.ProviderOrderID)
+		sig := map[string]string{billing.StubSignatureHeader: billing.NewStubProvider(stubSecret).Sign([]byte(event))}
+		cl.problem(call{method: "POST", path: "/webhooks/payments/stub", body: event, header: map[string]string{billing.StubSignatureHeader: "00"}}, 401, "unauthenticated")
+		cl.problem(call{method: "POST", path: "/webhooks/payments/nope", body: event, header: sig}, 404, "not_found")
+		var hook struct {
+			Status string `json:"status"`
+		}
+		cl.json(call{method: "POST", path: "/webhooks/payments/stub", body: event, header: sig}, 200, &hook)
+		if hook.Status != "applied" {
+			t.Fatalf("webhook = %+v", hook)
+		}
+		cl.json(call{method: "POST", path: "/webhooks/payments/stub", body: event, header: sig}, 200, &hook)
+		if hook.Status != "duplicate" {
+			t.Fatalf("repeat webhook = %+v", hook)
+		}
+		cl.json(call{method: "GET", path: credits, token: associate}, 200, &acct)
+		if acct.Balance != 17 {
+			t.Fatalf("balance after purchase = %d, want 17", acct.Balance)
+		}
 	})
 
 	// Every operation in the spec must have been called at least once.

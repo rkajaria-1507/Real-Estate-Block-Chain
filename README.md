@@ -55,7 +55,7 @@ Seeded data: a flat (4B, "Sample Heights", Ward 999) and a rural plot (mouza
 | `internal/chain` | Signed checkpoints and their witnesses: `rfc3161` (`chain/tsa`), `evm` on Base (`chain/evm`), `simulated` (development default), `fabric` (optional, off the launch path) |
 | `contracts/` | `CheckpointAnchor` Solidity contract, pinned build and Base Sepolia deploy steps |
 | `chaincode/recordanchor` | Fabric chaincode (own Go module), kept for a later consortium witness |
-| `internal/billing` | Pricing behind a `Policy` interface. Only `free` is active; see ADR 0006 |
+| `internal/billing` | Pricing behind a `Policy` interface (`free`, `credits`), the credit ledger, packs and the payment-provider adapter; see ADRs 0006 and 0013 |
 | `internal/{property,documents,review,searchreq,auth}` | Domain services |
 | `internal/web` | Portal: server-rendered Go templates, no JavaScript |
 | `internal/httpapi`, `api/openapi.yaml` | JSON API (`/api/v1`, bearer tokens) |
@@ -66,7 +66,9 @@ Settings that change behaviour (`deploy/compose/app.env` lists them all):
 | Variable | Default | Meaning |
 |---|---|---|
 | `DOCUMENT_SHARING` | `off` | `catalog` lets platform-sourced records be reused across customers |
-| `BILLING_POLICY` | `free` | Which pricing strategy quotes and charges |
+| `BILLING_POLICY` | `free` | Which pricing strategy quotes and charges: `free` or `credits` |
+| `CREDITS_PER_UNLOCK` | `1` | Flat price of an unlock under `credits` |
+| `PAYMENT_PROVIDER` / `PAYMENT_WEBHOOK_SECRET` | off | `stub` is a no-money stand-in (refused in production); real gateways implement `billing.PaymentProvider` |
 | `ANCHOR_WITNESSES` | `simulated` | Comma list of `rfc3161`, `evm`, `fabric`, `simulated`, or `none`; see `deploy/vercel/README.md` |
 | `REVIEW_SLA` / `SEARCH_SLA` | 7 days / 14 days | Due dates in the queues |
 
