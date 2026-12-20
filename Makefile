@@ -3,6 +3,10 @@ TEST_DATABASE_URL ?= postgres://registry:registry-dev-only@localhost:5432/regist
 
 .PHONY: up down test test-unit lint chaincode-test build
 
+# A bare `make` builds. It must never start long-running services: tools that
+# run the default target unattended (CodeQL autobuild did) would hang.
+.DEFAULT_GOAL := build
+
 up:            ## run the prototype with docker compose
 	docker compose -f deploy/compose/docker-compose.yml up --build
 
