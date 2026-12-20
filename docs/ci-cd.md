@@ -53,8 +53,7 @@ change if an aggregator is renamed.
 | Workflow | Runs on | Jobs |
 | --- | --- | --- |
 | `CI` (`ci.yml`) | PR, push to main | `workflows` (actionlint), `go` (tidy, gofmt, vet, golangci-lint if configured, build, race tests on Postgres 17 with coverage), `migrations`, `chaincode`, `web` (pnpm install, lint, typecheck, test, OpenAPI client drift, build), `container` (docker build) → `ci-ok` |
-| `Security` (`security.yml`) | PR, push to main, every Monday | `codeql` (TS/JS, Actions; security-extended), `dependency-review` (blocks high/critical CVEs and AGPL/SSPL licences), `govulncheck`, `osv-scanner` (all lockfiles), `gitleaks` (PR commits; full history on main), `zizmor` (workflow security) → `security-ok` |
-| `CodeQL Go` (`codeql-go.yml`) | Push to main (Go changes), Sundays | Full Go CodeQL, security-extended. Too slow (>75 min, go-ethereum + AWS SDK) to gate PRs, so it's not part of `security-ok`. Go SAST on PRs comes from gosec in golangci-lint. |
+| `Security` (`security.yml`) | PR, push to main, every Monday | `codeql` (Go, TS/JS, Actions; security-extended), `dependency-review` (blocks high/critical CVEs and AGPL/SSPL licences), `govulncheck`, `osv-scanner` (all lockfiles), `gitleaks` (PR commits; full history on main), `zizmor` (workflow security) → `security-ok` |
 | `PR` (`pr.yml`) | PR | `pr-title` |
 | `Deploy smoke test` (`deploy-smoke.yml`) | Every Vercel deployment | Calls `/healthz` (API) or `/` (web) on the deployed URL |
 | Dependabot (`dependabot.yml`) | Weekly, Monday 09:00 IST, 7-day cooldown | Grouped Go, npm, Actions and Docker updates |
