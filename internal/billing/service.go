@@ -275,7 +275,7 @@ func (s *Service) PutPack(ctx context.Context, p *auth.Principal, code string, i
 		code, in.Label, in.Credits, in.PricePaise, in.IsActive).
 		Scan(&k.Code, &k.Label, &k.Credits, &k.PricePaise, &k.Currency, &k.IsActive)
 	if err == nil {
-		s.log.Info("credit pack saved", "pack", code, "credits", k.Credits, "price_paise", k.PricePaise, "active", k.IsActive, "actor_id", p.ActorID.String())
+		s.log.Info("credit pack saved", "pack", k.Code, "credits", k.Credits, "price_paise", k.PricePaise, "active", k.IsActive, "actor_id", p.ActorID.String())
 	}
 	return k, err
 }
@@ -488,7 +488,7 @@ func (s *Service) HandleWebhook(ctx context.Context, provider string, h http.Hea
 				// visible, and alert: either the order was altered at the
 				// gateway or our records are wrong.
 				s.log.Error("payment amount does not match the purchase", "purchase_id", k.ID.String(),
-					"expected_paise", k.AmountPaise, "got_paise", ev.AmountPaise, "currency", ev.Currency, "alert", true)
+					"expected_paise", k.AmountPaise, "got_paise", ev.AmountPaise, "currency_matches", ev.Currency == k.Currency, "alert", true)
 				return apperr.Conflict("payment does not match the purchase").WithCode("payment_mismatch")
 			}
 			e, _, err := ApplyEntry(ctx, tx, NewEntry{
