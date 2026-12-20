@@ -1,7 +1,8 @@
 # Security scanning. The ruleset on main requires "security-ok", which
 # aggregates every job here, the same way ci-ok does for CI.
 #
-#   codeql            SAST for Go, TypeScript/JavaScript and the workflows themselves
+#   codeql            SAST for TypeScript/JavaScript and the workflows themselves
+#                     (Go: codeql-go.yml, non-blocking; gosec gates Go PRs)
 #   dependency-review blocks a PR that adds a dependency with a known high/critical CVE
 #   govulncheck       Go vulnerabilities in code paths the binaries actually call
 #   osv-scanner       every lockfile (go.sum, pnpm-lock.yaml) against osv.dev
@@ -42,7 +43,8 @@ jobs:
       - id: d
         run: |
           langs='"actions"'
-          [ -f go.mod ] && langs="$langs,\"go\""
+          # Go CodeQL runs in codeql-go.yml (too slow to gate PRs; gosec in
+          # golangci-lint covers Go SAST on every PR).
           [ -f web/package.json ] && langs="$langs,\"javascript-typescript\""
           echo "languages=[$langs]" | tee -a "$GITHUB_OUTPUT"
           echo "go=$([ -f go.mod ] && echo true || echo false)" | tee -a "$GITHUB_OUTPUT"
@@ -51,8 +53,7 @@ jobs:
     name: codeql (${{ matrix.language }})
     needs: detect
     runs-on: ubuntu-latest
-    # Go analysis extracts go-ethereum and the AWS SDK; it ran past 30 minutes.
-    timeout-minutes: 75
+    timeout-minutes: 30
     permissions:
       contents: read
       security-events: write # upload results to the Security tab
@@ -65,14 +66,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - if: matrix.language == 'go'
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go.mod
       - uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
         with:
           languages: ${{ matrix.language }}
-          build-mode: ${{ matrix.language == 'go' && 'autobuild' || 'none' }}
+          build-mode: none
           queries: security-extended
       - uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
         with:

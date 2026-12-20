@@ -1,15 +1,10 @@
 # CI/CD and the main branch
 
-> **Status (14 Dec 2026):** this pipeline was merged without ever having run.
-> GitHub Actions refuses every job on this account ("account is locked due
-> to a billing issue"), so PR 4 was merged with CI skipped, at the owner's
-> request. Until the lock is cleared, nothing below is enforced. Once it is:
-> 1. Re-run the `CI`, `Security` and `PR` workflows on `main` and fix
->    anything red.
-> 2. Import `.github/rulesets/protect-main.json` (Settings > Rules >
->    Rulesets > New ruleset > Import a ruleset) so that `ci-ok`,
->    `security-ok` and `pr-title` become required again.
-> 3. Delete this note.
+> **Status (20 Dec 2026):** CI runs and is green on `main`. The ruleset in
+> `.github/rulesets/protect-main.json` is **not active yet**, so main still
+> accepts direct pushes. Import it under Settings > Rules > Rulesets > New
+> ruleset > Import a ruleset, set Enforcement to Active, and then delete
+> this note.
 
 ## Branching model
 
@@ -58,7 +53,8 @@ change if an aggregator is renamed.
 | Workflow | Runs on | Jobs |
 | --- | --- | --- |
 | `CI` (`ci.yml`) | PR, push to main | `workflows` (actionlint), `go` (tidy, gofmt, vet, golangci-lint if configured, build, race tests on Postgres 17 with coverage), `migrations`, `chaincode`, `web` (pnpm install, lint, typecheck, test, OpenAPI client drift, build), `container` (docker build) → `ci-ok` |
-| `Security` (`security.yml`) | PR, push to main, every Monday | `codeql` (Go, TS/JS, Actions; security-extended), `dependency-review` (blocks high/critical CVEs and AGPL/SSPL licences), `govulncheck`, `osv-scanner` (all lockfiles), `gitleaks` (PR commits; full history on main), `zizmor` (workflow security) → `security-ok` |
+| `Security` (`security.yml`) | PR, push to main, every Monday | `codeql` (TS/JS, Actions; security-extended), `dependency-review` (blocks high/critical CVEs and AGPL/SSPL licences), `govulncheck`, `osv-scanner` (all lockfiles), `gitleaks` (PR commits; full history on main), `zizmor` (workflow security) → `security-ok` |
+| `CodeQL Go` (`codeql-go.yml`) | Push to main (Go changes), Sundays | Full Go CodeQL, security-extended. Too slow (>75 min, go-ethereum + AWS SDK) to gate PRs, so it's not part of `security-ok`. Go SAST on PRs comes from gosec in golangci-lint. |
 | `PR` (`pr.yml`) | PR | `pr-title` |
 | `Deploy smoke test` (`deploy-smoke.yml`) | Every Vercel deployment | Calls `/healthz` (API) or `/` (web) on the deployed URL |
 | Dependabot (`dependabot.yml`) | Weekly, Monday 09:00 IST, 7-day cooldown | Grouped Go, npm, Actions and Docker updates |
