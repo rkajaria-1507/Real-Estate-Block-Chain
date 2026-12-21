@@ -1,6 +1,6 @@
 -- +goose Up
 -- =============================================================================
--- 00024 pin search_path on every function in the application schemas.
+-- 00031 pin search_path on every function in the application schemas.
 --
 -- Supabase's advisor (function_search_path_mutable) flags functions whose
 -- search_path is taken from the caller. Every function here schema-qualifies
