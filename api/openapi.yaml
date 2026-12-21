@@ -51,6 +51,7 @@ tags:
   - { name: review, description: Platform reviewers }
   - { name: search-requests, description: Requests for missing records and the sourcing queue }
   - { name: ledger, description: Tamper-evident ledger (staff) }
+  - { name: billing, description: "Credits, credit packs and payments (ADR 0013)" }
 
 components:
   securitySchemes:
@@ -269,6 +270,9 @@ components:
         - access_requests.manage
         - platform.read_all
         - upload.create
+        - billing.view
+        - billing.purchase
+        - billing.manage
 
     OrganisationKind:
       type: string
@@ -1103,6 +1107,121 @@ components:
         outcome: { type: string, enum: [fulfilled, not_found] }
         note: { type: string, maxLength: 2000, description: Required for not_found (where and as of when) }
         sourcingCostPaise: { type: integer, format: int64, minimum: 0 }
+
+    # ------------------------------------------------------------ billing
+    CreditAccount:
+      type: object
+      required: [organisationId, balance, activePolicy, paymentsEnabled]
+      properties:
+        organisationId: { type: string, format: uuid }
+        balance: { type: integer, format: int64, minimum: 0, description: Whole credits }
+        activePolicy:
+          type: string
+          description: What unlocking charges in this deployment today. Credits only matter when this is `credits`.
+          examples: [free, credits]
+        paymentsEnabled: { type: boolean, description: Whether credits can be bought here at all }
+
+    CreditEntry:
+      type: object
+      required: [id, kind, amount, balanceAfter, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        kind: { type: string, enum: [grant, purchase, unlock, refund, expiry, adjustment] }
+        amount: { type: integer, format: int64, description: "Signed: spending is negative" }
+        balanceAfter: { type: integer, format: int64, minimum: 0 }
+        reference: { type: [string, "null"], description: "Entitlement, purchase or grant id" }
+        reason: { type: [string, "null"], description: Staff note. Only staff see it. }
+        actorId: { type: [string, "null"], format: uuid, description: Only staff see it. }
+        createdAt: { type: string, format: date-time }
+
+    CreditEntryPage:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/CreditEntry" } }
+        nextCursor: { type: [string, "null"] }
+
+    CreditAdjustment:
+      type: object
+      additionalProperties: false
+      required: [kind, amount, reason]
+      properties:
+        kind: { type: string, enum: [grant, refund, adjustment, expiry] }
+        amount:
+          type: integer
+          format: int64
+          description: "Signed whole credits, never 0, at most 100000 either way. grant and refund are positive, expiry negative, adjustment either."
+        reason: { type: string, minLength: 1, maxLength: 500 }
+
+    CreditPack:
+      type: object
+      required: [code, label, credits, pricePaise, currency, isActive]
+      properties:
+        code: { type: string, pattern: "^[a-z][a-z0-9_]{1,39}$" }
+        label: { type: string }
+        credits: { type: integer, format: int64, minimum: 1 }
+        pricePaise: { type: integer, format: int64, minimum: 1, description: Integer paise (1 rupee = 100) }
+        currency: { type: string, enum: [INR] }
+        isActive: { type: boolean }
+
+    CreditPackList:
+      type: object
+      required: [items]
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/CreditPack" } }
+
+    CreditPackInput:
+      type: object
+      additionalProperties: false
+      required: [label, credits, pricePaise, isActive]
+      properties:
+        label: { type: string, minLength: 1, maxLength: 80 }
+        credits: { type: integer, format: int64, minimum: 1, maximum: 1000000 }
+        pricePaise: { type: integer, format: int64, minimum: 100 }
+        isActive: { type: boolean }
+
+    CreditPurchaseRequest:
+      type: object
+      additionalProperties: false
+      required: [packCode]
+      properties:
+        packCode: { type: string }
+
+    CreditPurchase:
+      type: object
+      required: [id, organisationId, packCode, credits, amountPaise, currency, provider, providerOrderId, status, checkout, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        organisationId: { type: string, format: uuid }
+        packCode: { type: string }
+        credits: { type: integer, format: int64 }
+        amountPaise: { type: integer, format: int64 }
+        currency: { type: string, enum: [INR] }
+        provider: { type: string, examples: [stub] }
+        providerOrderId: { type: string }
+        status:
+          type: string
+          enum: [created, paid, failed]
+          description: Credits are added only when the provider's signed webhook says `paid`. A `failed` purchase can still turn `paid` if the customer retries on the same order.
+        checkout:
+          type: object
+          additionalProperties: { type: string }
+          description: What the browser needs to open the provider's checkout. Holds no secret.
+        createdAt: { type: string, format: date-time }
+        settledAt: { type: [string, "null"], format: date-time }
+
+    CreditPurchasePage:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/CreditPurchase" } }
+        nextCursor: { type: [string, "null"] }
+
+    PaymentWebhookResult:
+      type: object
+      required: [status]
+      properties:
+        status: { type: string, enum: [applied, duplicate, ignored] }
 
     # ------------------------------------------------------------ ledger
     LedgerEntry:
@@ -2675,4 +2794,211 @@ paths:
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
+        "500": { $ref: "#/components/responses/ServerError" }
+
+  # ================================================================ billing
+  /billing/packs:
+    get:
+      tags: [billing]
+      operationId: listCreditPacks
+      summary: Credit packs on sale (staff also see inactive ones)
+      responses:
+        "200":
+          description: Packs, cheapest first
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CreditPackList" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "500": { $ref: "#/components/responses/ServerError" }
+
+  /billing/packs/{code}:
+    put:
+      tags: [billing]
+      operationId: putCreditPack
+      summary: Staff. Create or replace a pack. Purchases already made keep their price.
+      parameters:
+        - { name: code, in: path, required: true, schema: { type: string, pattern: "^[a-z][a-z0-9_]{1,39}$" } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreditPackInput" }
+      responses:
+        "200":
+          description: Saved
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CreditPack" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+        "500": { $ref: "#/components/responses/ServerError" }
+
+  /organisations/{orgId}/credits:
+    get:
+      tags: [billing]
+      operationId: getCreditAccount
+      summary: Credit balance (members their own organisation; platform admins any)
+      parameters: [{ $ref: "#/components/parameters/OrgId" }]
+      responses:
+        "200":
+          description: Account
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CreditAccount" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "500": { $ref: "#/components/responses/ServerError" }
+
+  /organisations/{orgId}/credits/entries:
+    get:
+      tags: [billing]
+      operationId: listCreditEntries
+      summary: Credit history, newest first
+      parameters:
+        - { $ref: "#/components/parameters/OrgId" }
+        - { $ref: "#/components/parameters/Limit" }
+        - { $ref: "#/components/parameters/Cursor" }
+      responses:
+        "200":
+          description: Page
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CreditEntryPage" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "500": { $ref: "#/components/responses/ServerError" }
+
+    post:
+      tags: [billing]
+      operationId: adjustCredits
+      summary: Platform admins only. Grant, refund, expire or correct credits. Idempotent.
+      description: |
+        Appends one entry and moves the balance in the same transaction, and
+        records it on the ledger. A retry with the same `Idempotency-Key`
+        returns the first entry (200) and changes nothing. A change that would
+        take the balance below zero is refused (`insufficient_credits`).
+      parameters:
+        - { $ref: "#/components/parameters/OrgId" }
+        - { $ref: "#/components/parameters/IdempotencyKey" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreditAdjustment" }
+      responses:
+        "201":
+          description: Applied
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CreditEntry" }
+        "200":
+          description: Same key as an earlier request; nothing changed
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CreditEntry" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+        "500": { $ref: "#/components/responses/ServerError" }
+
+  /organisations/{orgId}/credits/purchases:
+    get:
+      tags: [billing]
+      operationId: listCreditPurchases
+      summary: Purchases, newest first
+      parameters:
+        - { $ref: "#/components/parameters/OrgId" }
+        - { $ref: "#/components/parameters/Limit" }
+        - { $ref: "#/components/parameters/Cursor" }
+      responses:
+        "200":
+          description: Page
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CreditPurchasePage" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "500": { $ref: "#/components/responses/ServerError" }
+
+    post:
+      tags: [billing]
+      operationId: createCreditPurchase
+      summary: Organisation admins only. Open a payable order for a pack. Idempotent.
+      description: |
+        Returns the purchase with what the browser needs to open the provider's
+        checkout. Credits are added later, only when the provider's signed
+        webhook reports the payment; nothing the browser says can add them.
+        `503` with code `payments_disabled` means this deployment does not sell
+        credits.
+      parameters:
+        - { $ref: "#/components/parameters/OrgId" }
+        - { $ref: "#/components/parameters/IdempotencyKey" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreditPurchaseRequest" }
+      responses:
+        "201":
+          description: Order opened
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CreditPurchase" }
+        "200":
+          description: Same key as an earlier request; the same purchase
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CreditPurchase" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        "500": { $ref: "#/components/responses/ServerError" }
+        "503":
+          description: Payments are off or the provider is unreachable (`payments_disabled`, `payments_unavailable`).
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+
+  /webhooks/payments/{provider}:
+    post:
+      tags: [billing]
+      operationId: receivePaymentWebhook
+      summary: Payment provider callback (signature-authenticated, not bearer-authenticated)
+      description: |
+        The only way credits are added from a payment. The provider adapter
+        verifies a signature over the exact request bytes and rejects anything
+        else with 401. Deliveries are at-least-once: a repeat answers 200 with
+        `duplicate`. A payment whose amount differs from the purchase is not
+        applied (`payment_mismatch`). An unknown order answers 404 so the
+        provider retries.
+      security: []
+      parameters:
+        - { name: provider, in: path, required: true, schema: { type: string, examples: [stub] } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object }
+      responses:
+        "200":
+          description: Processed
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PaymentWebhookResult" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
         "500": { $ref: "#/components/responses/ServerError" }

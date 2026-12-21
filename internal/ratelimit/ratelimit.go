@@ -33,6 +33,7 @@ var (
 	InvitationAccept = Rule{Bucket: "invitation.accept", Limit: 10, Window: 10 * time.Minute} // key: subject
 	UploadCreate     = Rule{Bucket: "upload.create", Limit: 60, Window: time.Hour}            // key: actor
 	UploadPart       = Rule{Bucket: "upload.part", Limit: 600, Window: time.Hour}             // key: actor
+	PurchaseCreate   = Rule{Bucket: "billing.purchase", Limit: 20, Window: time.Hour}         // key: actor
 )
 
 // Limiter counts events in iam.rate_limit.

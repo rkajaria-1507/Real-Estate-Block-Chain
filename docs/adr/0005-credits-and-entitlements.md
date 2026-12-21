@@ -1,6 +1,6 @@
 # ADR 0005: Credits are an append-only ledger; unlocks are entitlements
 
-- Status: Superseded in part by ADR 0006 (8 Dec 2026). The credit ledger below is kept as the reference design for a balance-based pricing policy; it is not built.
+- Status: Superseded in part by ADR 0006 (8 Dec 2026). The credit ledger below is kept as the reference design for a balance-based pricing policy; it is now built as one policy by ADR 0013.
 
 ## Context
 

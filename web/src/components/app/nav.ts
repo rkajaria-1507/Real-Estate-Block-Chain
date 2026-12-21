@@ -17,7 +17,8 @@ export type IconName =
   | 'sourcing'
   | 'ledger'
   | 'organisations'
-  | 'access';
+  | 'access'
+  | 'credits';
 
 export const mainNav: NavItem[] = [
   { href: '/desk', label: 'Desk', icon: 'desk' },
@@ -25,6 +26,7 @@ export const mainNav: NavItem[] = [
   { href: '/documents', label: 'Documents', icon: 'documents' },
   { href: '/uploads', label: 'Uploads', icon: 'uploads', permission: 'submission.create' },
   { href: '/requests', label: 'Requests', icon: 'requests', permission: 'search.create' },
+  { href: '/credits', label: 'Credits', icon: 'credits', permission: 'billing.view', customerOnly: true },
 ];
 
 export const staffNav: NavItem[] = [

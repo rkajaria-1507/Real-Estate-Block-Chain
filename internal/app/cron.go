@@ -11,6 +11,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/rkajaria-1507/real-estate-block-chain/internal/apperr"
+	"github.com/rkajaria-1507/real-estate-block-chain/internal/billing"
 	"github.com/rkajaria-1507/real-estate-block-chain/internal/chain"
 	"github.com/rkajaria-1507/real-estate-block-chain/internal/httpx"
 	"github.com/rkajaria-1507/real-estate-block-chain/internal/integrity"
@@ -139,5 +140,20 @@ func (a *App) cronVerify(w http.ResponseWriter, r *http.Request) {
 			"checkpoint_first_bad", rep.Checkpoints.FirstBadFromSeq, "checkpoint_reason", rep.Checkpoints.Reason, "alert", true)
 		status = http.StatusInternalServerError
 	}
-	httpx.WriteJSON(w, status, rep)
+	// Credit balances are money-like: a balance that differs from its
+	// entries is an alert in its own right, whatever the ledger says.
+	bad, err := billing.Reconcile(r.Context(), a.Pool)
+	if err != nil {
+		a.Log.Error("cron verify: credit reconciliation failed", "err", err)
+		httpx.WriteProblem(w, r, err)
+		return
+	}
+	if len(bad) > 0 {
+		a.Log.Error("credit balances do not reconcile", "accounts", len(bad), "first", bad[0], "alert", true)
+		status = http.StatusInternalServerError
+	}
+	httpx.WriteJSON(w, status, struct {
+		integrity.Report
+		CreditDiscrepancies []billing.Discrepancy `json:"creditDiscrepancies"`
+	}{rep, append([]billing.Discrepancy{}, bad...)})
 }

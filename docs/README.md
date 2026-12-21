@@ -19,3 +19,4 @@ ADRs:
 - [0005 Credits are an append-only ledger; unlocks are entitlements](adr/0005-credits-and-entitlements.md) (proposed)
 - [0011 Signed ledger checkpoints, witnessed by RFC 3161 and a Base L2 anchor](adr/0011-checkpoint-witnesses.md)
 - [0012 Anchor on Base with RFC 3161; Fabric later](adr/0012-anchor-on-base-with-rfc3161.md)
+- [0013 Credits as the first pricing policy](adr/0013-credits-billing-module.md)

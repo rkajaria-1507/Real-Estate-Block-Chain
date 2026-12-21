@@ -41,6 +41,7 @@ type App struct {
 	Review     *review.Service
 	Search     *searchreq.Service
 	Dashboard  *dashboard.Service
+	Billing    *billing.Service
 
 	anchoring anchoring // lazily built signer and witnesses (anchor.go)
 }
@@ -112,7 +113,11 @@ func NewWithPool(cfg config.Config, log *slog.Logger, pool *pgxpool.Pool) (*App,
 	if err != nil {
 		return nil, err
 	}
-	policy, err := billing.NewRegistry().Get(cfg.BillingPolicy)
+	policy, err := billing.NewRegistry(billing.Credits{PerUnlock: cfg.CreditsPerUnlock}).Get(cfg.BillingPolicy)
+	if err != nil {
+		return nil, err
+	}
+	provider, err := billing.NewProvider(cfg.PaymentProvider, cfg.PaymentWebhookSecret)
 	if err != nil {
 		return nil, err
 	}
@@ -142,6 +147,7 @@ func NewWithPool(cfg config.Config, log *slog.Logger, pool *pgxpool.Pool) (*App,
 		Review:     review.NewService(pool, docs, cfg.ReviewSLA),
 		Search:     searchreq.NewService(pool, cfg.SearchSLA, cfg.SearchExpressSLA),
 		Dashboard:  dashboard.NewService(pool, docs),
+		Billing:    billing.NewService(pool, provider, policy.Name(), log),
 	}, nil
 }
 
