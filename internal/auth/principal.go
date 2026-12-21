@@ -71,16 +71,20 @@ const (
 	PermAccessRequests   Permission = "access_requests.manage"
 	PermPlatformReadAll  Permission = "platform.read_all"
 	PermUpload           Permission = "upload.create"
+	PermBillingView      Permission = "billing.view"     // see the organisation's credits
+	PermBillingPurchase  Permission = "billing.purchase" // buy credits for the organisation
+	PermBillingManage    Permission = "billing.manage"   // staff: grant, adjust, set packs, see any organisation
 )
 
 var rolePerms = map[Role][]Permission{
-	RoleCustomerMember: {PermPropertyAdd, PermSubmissionCreate, PermSearchCreate, PermDocumentUnlock, PermUpload},
+	RoleCustomerMember: {PermPropertyAdd, PermSubmissionCreate, PermSearchCreate, PermDocumentUnlock, PermUpload,
+		PermBillingView},
 	RoleCustomerAdmin: {PermPropertyAdd, PermSubmissionCreate, PermSearchCreate, PermDocumentUnlock, PermUpload,
-		PermOrgMembersManage},
+		PermOrgMembersManage, PermBillingView, PermBillingPurchase},
 	RolePlatformReviewer: {PermReviewWork, PermLedgerView, PermPlatformReadAll},
 	RolePlatformSourcer:  {PermSearchWork, PermDocumentIngest, PermLedgerView, PermPlatformReadAll, PermUpload},
 	RolePlatformAdmin: {PermReviewWork, PermSearchWork, PermDocumentIngest, PermLedgerView,
-		PermPlatformReadAll, PermOrgMembersManage, PermOrgManage, PermAccessRequests, PermUpload},
+		PermPlatformReadAll, PermOrgMembersManage, PermOrgManage, PermAccessRequests, PermUpload, PermBillingManage},
 }
 
 // Principal is the authenticated caller.

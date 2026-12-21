@@ -59,7 +59,14 @@ type Config struct {
 	DocumentSharing SharingMode
 	CatalogOrgKinds []string // org kinds that may see catalog docs when sharing is on
 
-	BillingPolicy string // name of the billing.Policy to use; "free" is the only one built
+	BillingPolicy string // name of the billing.Policy to use: "free" or "credits"
+	// CreditsPerUnlock is the flat price of an unlock under the credits policy.
+	CreditsPerUnlock int64
+	// PaymentProvider names the gateway credits are bought through. Empty
+	// turns buying off; "stub" is a no-money stand-in for development, tests
+	// and demos and is refused in production.
+	PaymentProvider      string
+	PaymentWebhookSecret string
 
 	// Anchor configures checkpoints and witnesses (ANCHOR_WITNESSES etc.).
 	Anchor           AnchorConfig
@@ -131,6 +138,9 @@ func Load() (Config, error) {
 		DocumentSharing:      SharingMode(str("DOCUMENT_SHARING", string(SharingOff))),
 		CatalogOrgKinds:      list("CATALOG_ORG_KINDS", []string{"law_firm", "lender"}),
 		BillingPolicy:        str("BILLING_POLICY", "free"),
+		CreditsPerUnlock:     int64(integer("CREDITS_PER_UNLOCK", 1, &errs)),
+		PaymentProvider:      str("PAYMENT_PROVIDER", ""),
+		PaymentWebhookSecret: str("PAYMENT_WEBHOOK_SECRET", ""),
 		AnchorInterval:       duration("ANCHOR_INTERVAL", 10*time.Second, &errs),
 		AnchorBatchMax:       integer("ANCHOR_BATCH_MAX", 500, &errs),
 		AnchorMaxWait:        duration("ANCHOR_MAX_WAIT", 60*time.Second, &errs),
@@ -204,6 +214,26 @@ func Load() (Config, error) {
 	case SharingOff, SharingCatalog:
 	default:
 		errs = append(errs, fmt.Errorf("DOCUMENT_SHARING must be off or catalog, got %q", c.DocumentSharing))
+	}
+	switch c.BillingPolicy {
+	case "free", "credits":
+	default:
+		errs = append(errs, fmt.Errorf("BILLING_POLICY must be free or credits, got %q", c.BillingPolicy))
+	}
+	if c.CreditsPerUnlock < 0 || c.CreditsPerUnlock > 10_000 {
+		errs = append(errs, errors.New("CREDITS_PER_UNLOCK must be between 0 and 10000"))
+	}
+	switch c.PaymentProvider {
+	case "":
+	case "stub":
+		if c.Env == "production" {
+			errs = append(errs, errors.New("PAYMENT_PROVIDER=stub is not allowed in production: it takes no money"))
+		}
+		if len(c.PaymentWebhookSecret) < 32 {
+			errs = append(errs, errors.New("PAYMENT_WEBHOOK_SECRET must be at least 32 characters"))
+		}
+	default:
+		errs = append(errs, fmt.Errorf("PAYMENT_PROVIDER must be empty or stub, got %q", c.PaymentProvider))
 	}
 	switch c.BlobBackend {
 	case "fs", "postgres":

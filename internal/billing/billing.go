@@ -36,6 +36,7 @@ type Request struct {
 	OrgKind        string
 	ActorID        uuid.UUID
 	SnapshotID     uuid.UUID
+	EntitlementID  uuid.UUID // the entitlement being created; set for Charge, zero for Quote
 	SourceSystem   string
 	RecordAsOf     time.Time
 	IdempotencyKey string

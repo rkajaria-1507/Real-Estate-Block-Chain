@@ -300,8 +300,9 @@ func (s *Service) Unlock(ctx context.Context, p *auth.Principal, id uuid.UUID, i
 		if d.WithdrawnAt != nil {
 			return apperr.Conflict("this document was withdrawn on %s and can no longer be unlocked", d.WithdrawnAt.Format(time.DateOnly))
 		}
+		entID := ids.New()
 		req := billing.Request{
-			OrganisationID: p.OrgID, OrgKind: p.OrgKind, ActorID: p.ActorID, SnapshotID: d.ID,
+			OrganisationID: p.OrgID, OrgKind: p.OrgKind, ActorID: p.ActorID, SnapshotID: d.ID, EntitlementID: entID,
 			SourceSystem: d.SourceSystem, RecordAsOf: d.RecordAsOf.Time, IdempotencyKey: idemKey,
 		}
 		quote, err := s.policy.Quote(ctx, tx, req)
@@ -311,7 +312,6 @@ func (s *Service) Unlock(ctx context.Context, p *auth.Principal, id uuid.UUID, i
 		if !quote.Allowed {
 			return apperr.Forbidden("%s", quote.DenyReason)
 		}
-		entID := ids.New()
 		var created time.Time
 		err = tx.QueryRow(ctx, `
 			INSERT INTO portal.entitlement (id, organisation_id, snapshot_id, policy, price_minor, price_unit,

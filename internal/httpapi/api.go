@@ -59,6 +59,9 @@ func (h *API) Routes() http.Handler {
 		r.Post("/access-requests", h.h(h.createAccessRequest))
 	})
 
+	// Payment provider callbacks: signature-authenticated, not token-authenticated.
+	r.Post("/webhooks/payments/{provider}", h.h(h.paymentWebhook))
+
 	r.Group(func(r chi.Router) {
 		r.Use(h.identify)
 		// A verified identity without a membership may accept an invitation.
@@ -72,6 +75,7 @@ func (h *API) Routes() http.Handler {
 			h.uploadRoutes(r)
 			h.workRoutes(r)
 			h.ledgerRoutes(r)
+			h.billingRoutes(r)
 		})
 	})
 	return r

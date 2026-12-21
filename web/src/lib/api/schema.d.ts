@@ -1084,6 +1084,131 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/billing/packs': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Credit packs on sale (staff also see inactive ones) */
+    get: operations['listCreditPacks'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/billing/packs/{code}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /** Staff. Create or replace a pack. Purchases already made keep their price. */
+    put: operations['putCreditPack'];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/organisations/{orgId}/credits': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Credit balance (members their own organisation; platform admins any) */
+    get: operations['getCreditAccount'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/organisations/{orgId}/credits/entries': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Credit history, newest first */
+    get: operations['listCreditEntries'];
+    put?: never;
+    /**
+     * Platform admins only. Grant, refund, expire or correct credits. Idempotent.
+     * @description Appends one entry and moves the balance in the same transaction, and
+     *     records it on the ledger. A retry with the same `Idempotency-Key`
+     *     returns the first entry (200) and changes nothing. A change that would
+     *     take the balance below zero is refused (`insufficient_credits`).
+     */
+    post: operations['adjustCredits'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/organisations/{orgId}/credits/purchases': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Purchases, newest first */
+    get: operations['listCreditPurchases'];
+    put?: never;
+    /**
+     * Organisation admins only. Open a payable order for a pack. Idempotent.
+     * @description Returns the purchase with what the browser needs to open the provider's
+     *     checkout. Credits are added later, only when the provider's signed
+     *     webhook reports the payment; nothing the browser says can add them.
+     *     `503` with code `payments_disabled` means this deployment does not sell
+     *     credits.
+     */
+    post: operations['createCreditPurchase'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/webhooks/payments/{provider}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Payment provider callback (signature-authenticated, not bearer-authenticated)
+     * @description The only way credits are added from a payment. The provider adapter
+     *     verifies a signature over the exact request bytes and rejects anything
+     *     else with 401. Deliveries are at-least-once: a repeat answers 200 with
+     *     `duplicate`. A payment whose amount differs from the purchase is not
+     *     applied (`payment_mismatch`). An unknown order answers 404 so the
+     *     provider retries.
+     */
+    post: operations['receivePaymentWebhook'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1157,7 +1282,10 @@ export interface components {
       | 'org.manage'
       | 'access_requests.manage'
       | 'platform.read_all'
-      | 'upload.create';
+      | 'upload.create'
+      | 'billing.view'
+      | 'billing.purchase'
+      | 'billing.manage';
     /** @enum {string} */
     OrganisationKind:
       'platform' | 'lender' | 'law_firm' | 'broker' | 'government' | 'developer' | 'individual';
@@ -1891,6 +2019,126 @@ export interface components {
       note?: string;
       /** Format: int64 */
       sourcingCostPaise?: number;
+    };
+    CreditAccount: {
+      /** Format: uuid */
+      organisationId: string;
+      /**
+       * Format: int64
+       * @description Whole credits
+       */
+      balance: number;
+      /**
+       * @description What unlocking charges in this deployment today. Credits only matter when this is `credits`.
+       * @example free
+       * @example credits
+       */
+      activePolicy: string;
+      /** @description Whether credits can be bought here at all */
+      paymentsEnabled: boolean;
+    };
+    CreditEntry: {
+      /** Format: uuid */
+      id: string;
+      /** @enum {string} */
+      kind: 'grant' | 'purchase' | 'unlock' | 'refund' | 'expiry' | 'adjustment';
+      /**
+       * Format: int64
+       * @description Signed: spending is negative
+       */
+      amount: number;
+      /** Format: int64 */
+      balanceAfter: number;
+      /** @description Entitlement, purchase or grant id */
+      reference?: string | null;
+      /** @description Staff note. Only staff see it. */
+      reason?: string | null;
+      /**
+       * Format: uuid
+       * @description Only staff see it.
+       */
+      actorId?: string | null;
+      /** Format: date-time */
+      createdAt: string;
+    };
+    CreditEntryPage: {
+      items: components['schemas']['CreditEntry'][];
+      nextCursor: string | null;
+    };
+    CreditAdjustment: {
+      /** @enum {string} */
+      kind: 'grant' | 'refund' | 'adjustment' | 'expiry';
+      /**
+       * Format: int64
+       * @description Signed whole credits, never 0, at most 100000 either way. grant and refund are positive, expiry negative, adjustment either.
+       */
+      amount: number;
+      reason: string;
+    };
+    CreditPack: {
+      code: string;
+      label: string;
+      /** Format: int64 */
+      credits: number;
+      /**
+       * Format: int64
+       * @description Integer paise (1 rupee = 100)
+       */
+      pricePaise: number;
+      /** @enum {string} */
+      currency: 'INR';
+      isActive: boolean;
+    };
+    CreditPackList: {
+      items: components['schemas']['CreditPack'][];
+    };
+    CreditPackInput: {
+      label: string;
+      /** Format: int64 */
+      credits: number;
+      /** Format: int64 */
+      pricePaise: number;
+      isActive: boolean;
+    };
+    CreditPurchaseRequest: {
+      packCode: string;
+    };
+    CreditPurchase: {
+      /** Format: uuid */
+      id: string;
+      /** Format: uuid */
+      organisationId: string;
+      packCode: string;
+      /** Format: int64 */
+      credits: number;
+      /** Format: int64 */
+      amountPaise: number;
+      /** @enum {string} */
+      currency: 'INR';
+      /** @example stub */
+      provider: string;
+      providerOrderId: string;
+      /**
+       * @description Credits are added only when the provider's signed webhook says `paid`. A `failed` purchase can still turn `paid` if the customer retries on the same order.
+       * @enum {string}
+       */
+      status: 'created' | 'paid' | 'failed';
+      /** @description What the browser needs to open the provider's checkout. Holds no secret. */
+      checkout: {
+        [key: string]: string;
+      };
+      /** Format: date-time */
+      createdAt: string;
+      /** Format: date-time */
+      settledAt?: string | null;
+    };
+    CreditPurchasePage: {
+      items: components['schemas']['CreditPurchase'][];
+      nextCursor: string | null;
+    };
+    PaymentWebhookResult: {
+      /** @enum {string} */
+      status: 'applied' | 'duplicate' | 'ignored';
     };
     LedgerEntry: {
       /** Format: int64 */
@@ -4104,6 +4352,278 @@ export interface operations {
       400: components['responses']['BadRequest'];
       401: components['responses']['Unauthorized'];
       403: components['responses']['Forbidden'];
+      500: components['responses']['ServerError'];
+    };
+  };
+  listCreditPacks: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Packs, cheapest first */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['CreditPackList'];
+        };
+      };
+      401: components['responses']['Unauthorized'];
+      403: components['responses']['Forbidden'];
+      500: components['responses']['ServerError'];
+    };
+  };
+  putCreditPack: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        code: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['CreditPackInput'];
+      };
+    };
+    responses: {
+      /** @description Saved */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['CreditPack'];
+        };
+      };
+      400: components['responses']['BadRequest'];
+      401: components['responses']['Unauthorized'];
+      403: components['responses']['Forbidden'];
+      422: components['responses']['Unprocessable'];
+      500: components['responses']['ServerError'];
+    };
+  };
+  getCreditAccount: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        orgId: components['parameters']['OrgId'];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Account */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['CreditAccount'];
+        };
+      };
+      401: components['responses']['Unauthorized'];
+      404: components['responses']['NotFound'];
+      500: components['responses']['ServerError'];
+    };
+  };
+  listCreditEntries: {
+    parameters: {
+      query?: {
+        /** @description Page size (default 25). */
+        limit?: components['parameters']['Limit'];
+        /** @description Opaque cursor from the previous page's `nextCursor`. */
+        cursor?: components['parameters']['Cursor'];
+      };
+      header?: never;
+      path: {
+        orgId: components['parameters']['OrgId'];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Page */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['CreditEntryPage'];
+        };
+      };
+      400: components['responses']['BadRequest'];
+      401: components['responses']['Unauthorized'];
+      404: components['responses']['NotFound'];
+      500: components['responses']['ServerError'];
+    };
+  };
+  adjustCredits: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description Client-chosen key (8-200 chars). Retrying with the same key never repeats the effect. */
+        'Idempotency-Key': components['parameters']['IdempotencyKey'];
+      };
+      path: {
+        orgId: components['parameters']['OrgId'];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['CreditAdjustment'];
+      };
+    };
+    responses: {
+      /** @description Same key as an earlier request; nothing changed */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['CreditEntry'];
+        };
+      };
+      /** @description Applied */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['CreditEntry'];
+        };
+      };
+      400: components['responses']['BadRequest'];
+      401: components['responses']['Unauthorized'];
+      403: components['responses']['Forbidden'];
+      404: components['responses']['NotFound'];
+      409: components['responses']['Conflict'];
+      422: components['responses']['Unprocessable'];
+      500: components['responses']['ServerError'];
+    };
+  };
+  listCreditPurchases: {
+    parameters: {
+      query?: {
+        /** @description Page size (default 25). */
+        limit?: components['parameters']['Limit'];
+        /** @description Opaque cursor from the previous page's `nextCursor`. */
+        cursor?: components['parameters']['Cursor'];
+      };
+      header?: never;
+      path: {
+        orgId: components['parameters']['OrgId'];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Page */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['CreditPurchasePage'];
+        };
+      };
+      400: components['responses']['BadRequest'];
+      401: components['responses']['Unauthorized'];
+      404: components['responses']['NotFound'];
+      500: components['responses']['ServerError'];
+    };
+  };
+  createCreditPurchase: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description Client-chosen key (8-200 chars). Retrying with the same key never repeats the effect. */
+        'Idempotency-Key': components['parameters']['IdempotencyKey'];
+      };
+      path: {
+        orgId: components['parameters']['OrgId'];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['CreditPurchaseRequest'];
+      };
+    };
+    responses: {
+      /** @description Same key as an earlier request; the same purchase */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['CreditPurchase'];
+        };
+      };
+      /** @description Order opened */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['CreditPurchase'];
+        };
+      };
+      400: components['responses']['BadRequest'];
+      401: components['responses']['Unauthorized'];
+      403: components['responses']['Forbidden'];
+      404: components['responses']['NotFound'];
+      409: components['responses']['Conflict'];
+      422: components['responses']['Unprocessable'];
+      429: components['responses']['TooManyRequests'];
+      500: components['responses']['ServerError'];
+      /** @description Payments are off or the provider is unreachable (`payments_disabled`, `payments_unavailable`). */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  receivePaymentWebhook: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        provider: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': Record<string, never>;
+      };
+    };
+    responses: {
+      /** @description Processed */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['PaymentWebhookResult'];
+        };
+      };
+      400: components['responses']['BadRequest'];
+      401: components['responses']['Unauthorized'];
+      404: components['responses']['NotFound'];
+      409: components['responses']['Conflict'];
       500: components['responses']['ServerError'];
     };
   };
